@@ -9,6 +9,8 @@ interface AudioPrefs {
   bgmEnabled: boolean;
   bgmVolume: number;
   sfxVolume: number;
+  lobbySfxEnabled: boolean;
+  lobbySfxVolume: number;
 }
 
 function midiToFreq(midi: number): number {
@@ -21,6 +23,7 @@ class ArcadeAudio {
   private bgmGain: GainNode | null = null;
   private bgmLimiter: DynamicsCompressorNode | null = null;
   private sfxGain: GainNode | null = null;
+  private combatSfxGain: GainNode | null = null;
   private sfxCompressor: DynamicsCompressorNode | null = null;
 
   private muted = false;
@@ -28,6 +31,8 @@ class ArcadeAudio {
   private bgmEnabled = true;
   private bgmVolume = 0.75;
   private sfxVolume = 0.85;
+  private lobbySfxEnabled = true;
+  private lobbySfxVolume = 0.22;
   private ducked = false;
   private resumeStartedAt = 0;
   private noiseBuffer: AudioBuffer | null = null;
@@ -58,6 +63,7 @@ class ArcadeAudio {
   };
 
   private unlockListeners = new Set<(unlocked: boolean) => void>();
+  private prefsListeners = new Set<() => void>();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -72,11 +78,28 @@ class ArcadeAudio {
           if (typeof parsed.sfxVolume === 'number') {
             this.sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
           }
+          if (typeof parsed.lobbySfxEnabled === 'boolean') {
+            this.lobbySfxEnabled = parsed.lobbySfxEnabled;
+          }
+          if (typeof parsed.lobbySfxVolume === 'number') {
+            this.lobbySfxVolume = Math.max(0, Math.min(1, parsed.lobbySfxVolume));
+          }
         }
       } catch {
         // ignore
       }
     }
+  }
+
+  public onPrefsChange(cb: () => void): () => void {
+    this.prefsListeners.add(cb);
+    return () => {
+      this.prefsListeners.delete(cb);
+    };
+  }
+
+  private notifyPrefsChange(): void {
+    this.prefsListeners.forEach((cb) => cb());
   }
 
   private savePrefs(): void {
@@ -85,11 +108,14 @@ class ArcadeAudio {
         bgmEnabled: this.bgmEnabled,
         bgmVolume: this.bgmVolume,
         sfxVolume: this.sfxVolume,
+        lobbySfxEnabled: this.lobbySfxEnabled,
+        lobbySfxVolume: this.lobbySfxVolume,
       };
       localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(prefs));
     } catch {
       // ignore
     }
+    this.notifyPrefsChange();
   }
 
   public isUnlocked(): boolean {
@@ -211,6 +237,10 @@ class ArcadeAudio {
     sfxCompressor.connect(sfxGain);
     sfxGain.connect(masterGain);
 
+    const combatSfxGain = ctx.createGain();
+    combatSfxGain.gain.setValueAtTime(this.targetCombatSfxGain(), ctx.currentTime);
+    combatSfxGain.connect(sfxCompressor);
+
     const bgmLimiter = ctx.createDynamicsCompressor();
     bgmLimiter.threshold.setValueAtTime(-10, ctx.currentTime);
     bgmLimiter.knee.setValueAtTime(12, ctx.currentTime);
@@ -226,6 +256,7 @@ class ArcadeAudio {
     this.masterGain = masterGain;
     this.sfxCompressor = sfxCompressor;
     this.sfxGain = sfxGain;
+    this.combatSfxGain = combatSfxGain;
     this.bgmLimiter = bgmLimiter;
     this.bgmGain = bgmGain;
   }
@@ -233,6 +264,13 @@ class ArcadeAudio {
   private targetSfxGain(): number {
     if (this.muted) return 0;
     return this.sfxVolume * 0.9;
+  }
+
+  private targetCombatSfxGain(): number {
+    if (this.musicMode === 'lobby') {
+      return this.lobbySfxEnabled ? this.lobbySfxVolume : 0;
+    }
+    return 1;
   }
 
   private targetBgmGain(): number {
@@ -248,6 +286,9 @@ class ArcadeAudio {
       }
       if (this.sfxGain) {
         this.sfxGain.gain.setTargetAtTime(this.targetSfxGain(), this.ctx.currentTime, 0.02);
+      }
+      if (this.combatSfxGain) {
+        this.combatSfxGain.gain.setTargetAtTime(this.targetCombatSfxGain(), this.ctx.currentTime, 0.03);
       }
       if (this.bgmGain) {
         this.bgmGain.gain.setTargetAtTime(this.targetBgmGain(), this.ctx.currentTime, 0.04);
@@ -268,6 +309,7 @@ class ArcadeAudio {
     this.muted = m;
     this.updateBusGains();
     this.syncBgmOutput();
+    this.notifyPrefsChange();
   }
 
   public toggleMute(): boolean {
@@ -309,6 +351,32 @@ class ArcadeAudio {
 
   public setSfxVolume(vol: number): void {
     this.sfxVolume = Math.max(0, Math.min(1, vol));
+    this.savePrefs();
+    this.updateBusGains();
+  }
+
+  public isLobbySfxEnabled(): boolean {
+    return this.lobbySfxEnabled;
+  }
+
+  public setLobbySfxEnabled(enabled: boolean): void {
+    this.lobbySfxEnabled = enabled;
+    this.savePrefs();
+    this.updateBusGains();
+  }
+
+  public toggleLobbySfx(): boolean {
+    this.setLobbySfxEnabled(!this.lobbySfxEnabled);
+    if (this.lobbySfxEnabled) this.unlock();
+    return this.lobbySfxEnabled;
+  }
+
+  public getLobbySfxVolume(): number {
+    return this.lobbySfxVolume;
+  }
+
+  public setLobbySfxVolume(vol: number): void {
+    this.lobbySfxVolume = Math.max(0, Math.min(1, vol));
     this.savePrefs();
     this.updateBusGains();
   }
@@ -725,6 +793,13 @@ class ArcadeAudio {
 
   private ready(channel?: string, minIntervalMs = 0): { ctx: AudioContext; out: AudioNode } | null {
     if (this.muted || this.sfxSuppressed) return null;
+    const isUiChannel = channel === 'ui' || channel === 'ui_confirm';
+    if (this.musicMode === 'lobby' && !isUiChannel) {
+      if (!this.lobbySfxEnabled || this.lobbySfxVolume <= 0.005) return null;
+      if (channel === 'ko' || channel === 'victory' || channel === 'announce' || channel === 'ult_ready') {
+        return null;
+      }
+    }
     if (!this.ctx) this.unlock();
     if (!this.ctx || !this.sfxCompressor || this.ctx.state !== 'running') return null;
 
@@ -739,7 +814,8 @@ class ArcadeAudio {
       this.lastChannelMs[channel] = nowMs;
     }
 
-    return { ctx: this.ctx, out: this.sfxCompressor };
+    const out = isUiChannel ? this.sfxCompressor : (this.combatSfxGain ?? this.sfxCompressor);
+    return { ctx: this.ctx, out };
   }
 
   private trackVoice(node: AudioScheduledSourceNode, cleanupNodes: AudioNode[], maxLifeMs = 1100): void {

@@ -56,14 +56,28 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
 }) => {
   const [tab, setTab] = useState<ControlsModalTab>(initialTab);
   const [listening, setListening] = useState<{ player: 'p1' | 'p2'; action: ControlAction } | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => audio.isMuted());
   const [musicEnabled, setMusicEnabled] = useState<boolean>(() => audio.isMusicEnabled());
   const [bgmVol, setBgmVol] = useState<number>(() => audio.getBgmVolume());
   const [sfxVol, setSfxVol] = useState<number>(() => audio.getSfxVolume());
+  const [lobbySfxEnabled, setLobbySfxEnabled] = useState<boolean>(() => audio.isLobbySfxEnabled());
+  const [lobbySfxVol, setLobbySfxVol] = useState<number>(() => audio.getLobbySfxVolume());
   const [customTracks, setCustomTracks] = useState(() => audio.getCustomTrackNames());
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    return audio.onPrefsChange(() => {
+      setMuted(audio.isMuted());
+      setMusicEnabled(audio.isMusicEnabled());
+      setBgmVol(audio.getBgmVolume());
+      setSfxVol(audio.getSfxVolume());
+      setLobbySfxEnabled(audio.isLobbySfxEnabled());
+      setLobbySfxVol(audio.getLobbySfxVolume());
+    });
+  }, []);
 
   useEffect(() => {
     if (!listening) return;
@@ -502,11 +516,11 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-3">
                   <div>
                     <div className="mb-1.5 flex justify-between text-[11px] font-bold tracking-wider text-emerald-200 uppercase">
                       <span className="flex items-center gap-1">
-                        <Music className="h-3.5 w-3.5" /> BGM MUSIC VOLUME
+                        <Music className="h-3.5 w-3.5" /> BGM VOLUME
                       </span>
                       <span>{Math.round(bgmVol * 100)}%</span>
                     </div>
@@ -527,9 +541,33 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
                   </div>
 
                   <div>
+                    <div className="mb-1.5 flex justify-between text-[11px] font-bold tracking-wider text-orange-200 uppercase">
+                      <span className="flex items-center gap-1">
+                        <Volume2 className="h-3.5 w-3.5" /> LOBBY FIGHT SFX (LOW)
+                      </span>
+                      <span>{lobbySfxEnabled ? `${Math.round(lobbySfxVol * 100)}%` : 'OFF'}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={lobbySfxVol}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        audio.unlock();
+                        if (!lobbySfxEnabled && v > 0) audio.setLobbySfxEnabled(true);
+                        audio.setLobbySfxVolume(v);
+                        setLobbySfxVol(v);
+                      }}
+                      className="h-2 w-full cursor-pointer accent-orange-400"
+                    />
+                  </div>
+
+                  <div>
                     <div className="mb-1.5 flex justify-between text-[11px] font-bold tracking-wider text-amber-200 uppercase">
                       <span className="flex items-center gap-1">
-                        <Volume2 className="h-3.5 w-3.5" /> FIGHTING SFX VOLUME
+                        <Volume2 className="h-3.5 w-3.5" /> BATTLE SFX VOLUME
                       </span>
                       <span>{Math.round(sfxVol * 100)}%</span>
                     </div>
@@ -735,6 +773,120 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
                         {t}
                       </button>
                     ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Sound Control inside Logo Section */}
+              <div className="space-y-3 rounded-2xl border border-amber-300/30 bg-black/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-arcade text-xs tracking-wider text-amber-300">
+                    <Volume2 className="h-4 w-4" />
+                    LOGO &amp; LOBBY SOUND CONTROL
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.toggleMute();
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 font-arcade text-[10px] transition ${
+                        !muted
+                          ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                          : 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                      }`}
+                    >
+                      {muted ? 'MUTED' : 'SOUND ON'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.toggleMusic();
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 font-arcade text-[10px] transition ${
+                        musicEnabled && !muted
+                          ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-200'
+                          : 'border-white/15 bg-white/5 text-white/55'
+                      }`}
+                    >
+                      {musicEnabled ? 'BGM ON' : 'BGM OFF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audio.unlock();
+                        audio.toggleLobbySfx();
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 font-arcade text-[10px] transition ${
+                        lobbySfxEnabled && !muted
+                          ? 'border-orange-300/60 bg-orange-500/20 text-orange-200'
+                          : 'border-white/15 bg-white/5 text-white/55'
+                      }`}
+                    >
+                      {lobbySfxEnabled ? 'LOBBY SFX ON' : 'LOBBY SFX OFF'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <div className="mb-1 flex justify-between text-[10px] font-bold text-emerald-200 uppercase">
+                      <span>BGM Volume</span>
+                      <span>{Math.round(bgmVol * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={bgmVol}
+                      onChange={(e) => {
+                        audio.unlock();
+                        audio.setBgmVolume(Number(e.target.value));
+                      }}
+                      className="h-2 w-full cursor-pointer accent-emerald-400"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex justify-between text-[10px] font-bold text-orange-200 uppercase">
+                      <span>Lobby Fight SFX (Low)</span>
+                      <span>{Math.round(lobbySfxVol * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={lobbySfxVol}
+                      onChange={(e) => {
+                        audio.unlock();
+                        if (!lobbySfxEnabled && Number(e.target.value) > 0) {
+                          audio.setLobbySfxEnabled(true);
+                        }
+                        audio.setLobbySfxVolume(Number(e.target.value));
+                      }}
+                      className="h-2 w-full cursor-pointer accent-orange-400"
+                    />
+                  </div>
+                  <div>
+                    <div className="mb-1 flex justify-between text-[10px] font-bold text-amber-200 uppercase">
+                      <span>Battle SFX Volume</span>
+                      <span>{Math.round(sfxVol * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={sfxVol}
+                      onChange={(e) => {
+                        audio.unlock();
+                        audio.setSfxVolume(Number(e.target.value));
+                      }}
+                      className="h-2 w-full cursor-pointer accent-amber-400"
+                    />
                   </div>
                 </div>
               </div>

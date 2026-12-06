@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ChevronDown,
   Image,
   Keyboard,
   Maximize2,
@@ -7,6 +8,7 @@ import {
   Music,
   RotateCw,
   Shield,
+  SlidersHorizontal,
   Sparkles,
   Swords,
   Trophy,
@@ -82,8 +84,22 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   onStartFight,
 }) => {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showLogoSoundPanel, setShowLogoSoundPanel] = useState(false);
   const [selectingSlot, setSelectingSlot] = useState<0 | 1>(0);
   const [dismissPortraitHint, setDismissPortraitHint] = useState(false);
+  const [bgmVol, setBgmVol] = useState<number>(() => audio.getBgmVolume());
+  const [sfxVol, setSfxVol] = useState<number>(() => audio.getSfxVolume());
+  const [lobbySfxOn, setLobbySfxOn] = useState<boolean>(() => audio.isLobbySfxEnabled());
+  const [lobbySfxVol, setLobbySfxVol] = useState<number>(() => audio.getLobbySfxVolume());
+
+  useEffect(() => {
+    return audio.onPrefsChange(() => {
+      setBgmVol(audio.getBgmVolume());
+      setSfxVol(audio.getSfxVolume());
+      setLobbySfxOn(audio.isLobbySfxEnabled());
+      setLobbySfxVol(audio.getLobbySfxVolume());
+    });
+  }, []);
 
   const p1Def = CHARACTERS[p1Char];
   const p2Def = CHARACTERS[p2Char];
@@ -163,7 +179,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
       {/* TOP HEADER BAR */}
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 sm:gap-3.5">
+        <div className="relative flex flex-wrap items-center gap-2 sm:gap-3">
           <GameLogo
             settings={logoSettings}
             sizeClass={compact ? 'h-9 w-9' : 'h-11 w-11 sm:h-14 sm:w-14'}
@@ -191,6 +207,190 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               </p>
             )}
           </div>
+
+          {/* SOUND CONTROL RIGHT IN THE LOGO SECTION */}
+          <div className="flex items-center gap-1 rounded-xl border border-amber-300/35 bg-black/50 p-1 backdrop-blur-sm">
+            <button
+              type="button"
+              onClick={() => {
+                audio.unlock();
+                onToggleMute();
+              }}
+              title={muted ? 'Unmute All Sound' : 'Mute All Sound'}
+              aria-label="Logo Sound Mute Toggle"
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold tracking-wider transition ${
+                muted
+                  ? 'bg-rose-500/30 text-rose-200'
+                  : 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
+              }`}
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{muted ? 'MUTED' : 'SOUND'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                audio.unlock();
+                audio.toggleLobbySfx();
+              }}
+              title="Toggle Low Fighting Sound in Lobby"
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-extrabold tracking-wider transition ${
+                lobbySfxOn && !muted
+                  ? 'bg-orange-500/25 text-orange-200 hover:bg-orange-500/35'
+                  : 'bg-white/5 text-white/50 hover:bg-white/10'
+              }`}
+            >
+              <Swords className="h-3 w-3" />
+              <span className="hidden md:inline">
+                {lobbySfxOn && !muted ? `LOBBY ${Math.round(lobbySfxVol * 100)}%` : 'LOBBY OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                audio.unlock();
+                audio.playUiSelect();
+                setShowLogoSoundPanel((v) => !v);
+              }}
+              title="Open Logo Sound Controls"
+              aria-label="Open Logo Sound Controls"
+              className={`flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-extrabold transition ${
+                showLogoSoundPanel
+                  ? 'bg-amber-300 text-black'
+                  : 'bg-white/10 text-white/85 hover:bg-white/20'
+              }`}
+            >
+              <SlidersHorizontal className="h-3 w-3" />
+              <ChevronDown
+                className={`h-3 w-3 transition-transform ${showLogoSoundPanel ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          {showLogoSoundPanel && (
+            <div className="absolute top-full left-0 z-50 mt-2 w-72 rounded-2xl border border-amber-300/50 bg-[#1a0b26]/95 p-3.5 shadow-2xl backdrop-blur-md sm:w-80">
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5 font-arcade text-xs tracking-wider text-amber-300">
+                  <Volume2 className="h-4 w-4" />
+                  LOGO SOUND CONTROL
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowLogoSoundPanel(false)}
+                  aria-label="Close Logo Sound Control"
+                  className="rounded-lg p-1 text-white/60 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mb-3 grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    onToggleMute();
+                  }}
+                  className={`rounded-lg border px-2 py-1.5 font-arcade text-[10px] transition ${
+                    !muted
+                      ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                      : 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                  }`}
+                >
+                  {muted ? 'MUTED' : 'SOUND ON'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    onToggleMusic();
+                  }}
+                  className={`rounded-lg border px-2 py-1.5 font-arcade text-[10px] transition ${
+                    musicOn && !muted
+                      ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-200'
+                      : 'border-white/15 bg-white/5 text-white/55'
+                  }`}
+                >
+                  {musicOn ? 'BGM ON' : 'BGM OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audio.unlock();
+                    audio.toggleLobbySfx();
+                  }}
+                  className={`rounded-lg border px-2 py-1.5 font-arcade text-[10px] transition ${
+                    lobbySfxOn && !muted
+                      ? 'border-orange-300/60 bg-orange-500/20 text-orange-200'
+                      : 'border-white/15 bg-white/5 text-white/55'
+                  }`}
+                >
+                  {lobbySfxOn ? 'LOBBY SFX' : 'NO L-SFX'}
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                <div>
+                  <div className="mb-1 flex justify-between text-[10px] font-bold text-emerald-200 uppercase">
+                    <span>BGM Song Volume</span>
+                    <span>{Math.round(bgmVol * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={bgmVol}
+                    onChange={(e) => {
+                      audio.unlock();
+                      audio.setBgmVolume(Number(e.target.value));
+                    }}
+                    className="h-1.5 w-full cursor-pointer accent-emerald-400"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[10px] font-bold text-orange-200 uppercase">
+                    <span>Lobby Fight SFX (Low)</span>
+                    <span>{Math.round(lobbySfxVol * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={lobbySfxVol}
+                    onChange={(e) => {
+                      audio.unlock();
+                      audio.setLobbySfxVolume(Number(e.target.value));
+                    }}
+                    className="h-1.5 w-full cursor-pointer accent-orange-400"
+                  />
+                </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[10px] font-bold text-amber-200 uppercase">
+                    <span>Battle Fighting SFX</span>
+                    <span>{Math.round(sfxVol * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={sfxVol}
+                    onChange={(e) => {
+                      audio.unlock();
+                      audio.setSfxVolume(Number(e.target.value));
+                    }}
+                    className="h-1.5 w-full cursor-pointer accent-amber-400"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">

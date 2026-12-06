@@ -127,7 +127,11 @@ export function App() {
 
   // Unlock Web Audio on first user gesture anywhere (capture phase for mobile touch + desktop click/key)
   useEffect(() => {
-    const unsub = audio.onUnlockChange((unlocked) => setAudioUnlocked(unlocked));
+    const unsubUnlock = audio.onUnlockChange((unlocked) => setAudioUnlocked(unlocked));
+    const unsubPrefs = audio.onPrefsChange(() => {
+      setMuted(audio.isMuted());
+      setMusicOn(audio.isMusicEnabled());
+    });
     const unlockOnce = () => {
       audio.unlock();
     };
@@ -138,7 +142,8 @@ export function App() {
     window.addEventListener('pointerup', unlockOnce, opts);
     window.addEventListener('keydown', unlockOnce, opts);
     return () => {
-      unsub();
+      unsubUnlock();
+      unsubPrefs();
       window.removeEventListener('click', unlockOnce, opts);
       window.removeEventListener('touchend', unlockOnce, opts);
       window.removeEventListener('mousedown', unlockOnce, opts);
@@ -384,13 +389,14 @@ export function App() {
           accumulator -= FIXED_STEP;
 
           if (screenRef.current === 'title') {
-            // Silent lively attract-mode AI vs AI exhibition behind the Start Screen!
-            audio.setSfxSuppressed(true);
+            // Lively attract-mode AI vs AI exhibition behind the Start Screen with low fighting SFX
             if (engine.phase === 'match_over' || engine.phase === 'round_end') {
+              audio.setSfxSuppressed(true);
               engine.startRound(false);
               engine.phase = 'fighting';
               engine.announcement = '';
               engine.announcementSub = '';
+              audio.setSfxSuppressed(false);
             }
             const demoP1 = demoAiP1Ref.current.computeInput(
               engine.fighters[0],
@@ -399,7 +405,6 @@ export function App() {
               'fighter'
             );
             engine.step(demoP1);
-            audio.setSfxSuppressed(false);
           } else {
             const { p1, p2 } = readInputs();
             engine.step(p1, p2);

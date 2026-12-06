@@ -1,6 +1,6 @@
 export type CharacterId = 'ryuji' | 'kira' | 'titan' | 'meilin' | 'valen';
 
-export type ArenaStageId = 'temple' | 'dojo';
+export type ArenaStageId = 'altar' | 'temple' | 'dojo';
 export type GameMode = 'arcade' | 'quick' | 'versus';
 export type Difficulty = 'rookie' | 'fighter' | 'master';
 

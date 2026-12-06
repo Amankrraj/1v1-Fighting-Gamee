@@ -35,16 +35,16 @@ import {
   MatchHudSnapshot,
 } from './game/types';
 
-const STAGE_PREF_KEY = 'sunset_knuckle_stage_v1';
+const STAGE_PREF_KEY = 'sunset_knuckle_stage_v2';
 
 function loadStageId(): ArenaStageId {
   try {
     const saved = localStorage.getItem(STAGE_PREF_KEY);
-    if (saved === 'dojo' || saved === 'temple') return saved;
+    if (saved === 'altar' || saved === 'dojo' || saved === 'temple') return saved;
   } catch {
     // ignore
   }
-  return 'temple';
+  return 'altar';
 }
 
 type ScreenState = 'title' | 'playing';

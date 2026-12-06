@@ -33,16 +33,25 @@ export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
   private templeBgImage: HTMLImageElement | null = null;
   private templeBgLoaded = false;
+  private altarBgImage: HTMLImageElement | null = null;
+  private altarBgLoaded = false;
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
     if (typeof Image !== 'undefined') {
-      const img = new Image();
-      img.onload = () => {
+      const templeImg = new Image();
+      templeImg.onload = () => {
         this.templeBgLoaded = true;
       };
-      img.src = '/arena-temple.jpg';
-      this.templeBgImage = img;
+      templeImg.src = '/arena-temple.jpg';
+      this.templeBgImage = templeImg;
+
+      const altarImg = new Image();
+      altarImg.onload = () => {
+        this.altarBgLoaded = true;
+      };
+      altarImg.src = '/arena-altar.jpg';
+      this.altarBgImage = altarImg;
     }
   }
 
@@ -76,7 +85,12 @@ export class GameRenderer {
 
     // Seamless sky-to-courtyard backdrop fill so extreme aspect ratios never show black letterbox bars
     const outerGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-    if (engine.stageId === 'temple') {
+    if (engine.stageId === 'altar') {
+      outerGrad.addColorStop(0, '#1c2b21');
+      outerGrad.addColorStop(0.45, '#465c36');
+      outerGrad.addColorStop(0.76, '#2f291c');
+      outerGrad.addColorStop(1, '#16140f');
+    } else if (engine.stageId === 'temple') {
       outerGrad.addColorStop(0, '#1e2720');
       outerGrad.addColorStop(0.45, '#594228');
       outerGrad.addColorStop(0.74, '#36271c');
@@ -94,7 +108,10 @@ export class GameRenderer {
     ctx.scale(scale, scale);
 
     // 1. Sky & Distant Horizon (screen-space parallax)
-    if (engine.stageId === 'dojo' || !this.templeBgLoaded) {
+    const hasLoadedBackdrop =
+      (engine.stageId === 'altar' && this.altarBgLoaded) ||
+      (engine.stageId === 'temple' && this.templeBgLoaded);
+    if (!hasLoadedBackdrop) {
       this.drawSkyAndHorizon(engine);
     }
 
@@ -106,8 +123,10 @@ export class GameRenderer {
     ctx.scale(effectiveZoom, effectiveZoom);
     ctx.translate(-engine.camX, -pivotY);
 
-    // 3 & 4. Stage Architecture, Courtyard Floor & Animated Royal Terrace Spectators
-    if (engine.stageId === 'temple') {
+    // 3 & 4. Stage Architecture, Courtyard / Altar Floor & Animated Spectators
+    if (engine.stageId === 'altar') {
+      this.drawAltarArenaBackground(engine);
+    } else if (engine.stageId === 'temple') {
       this.drawTempleArenaBackground(engine);
     } else {
       this.drawDojoBackground(engine);
@@ -661,34 +680,403 @@ export class GameRenderer {
       // Head + subtle facing toward fighters
       ctx.fillStyle = s.skin;
       ctx.strokeStyle = '#18100c';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(px + lookDir * 1, py - 39, 8.5, 0, Math.PI * 2);
+      ctx.arc(px + lookDir * 1, py - 39, 9.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      // Expressive Audience Face (eyes tracking combat, brows, nose & cheering mouth)
+      this.drawSpectatorFace(px + lookDir * 1, py - 39, 9.2, lookDir * 1.1, cheerBoost);
 
       // Hair or Woven Temple Hat
       if (s.hasHat) {
         ctx.fillStyle = '#a16207';
         ctx.beginPath();
-        ctx.moveTo(px - 14, py - 43);
-        ctx.lineTo(px + lookDir * 1, py - 54);
-        ctx.lineTo(px + 14, py - 43);
+        ctx.moveTo(px - 14, py - 44);
+        ctx.lineTo(px + lookDir * 1, py - 55);
+        ctx.lineTo(px + 14, py - 44);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
       } else {
         ctx.fillStyle = s.hair;
         ctx.beginPath();
-        ctx.arc(px + lookDir * 1, py - 42, 8.2, Math.PI, Math.PI * 2);
+        ctx.arc(px + lookDir * 1, py - 42.5, 8.8, Math.PI * 1.05, Math.PI * 1.95);
         ctx.fill();
         // Cheer headband
         ctx.fillStyle = s.trim;
-        ctx.fillRect(px - 7, py - 44, 15, 2.5);
+        ctx.fillRect(px - 7.5, py - 45.5, 16, 2.4);
       }
 
       ctx.restore();
     });
+  }
+
+  private drawSpectatorFace(
+    cx: number,
+    cy: number,
+    radius: number,
+    lookShift: number,
+    cheering: boolean
+  ): void {
+    const ctx = this.ctx;
+    const eyeY = cy - radius * 0.14;
+    const eyeSpread = radius * 0.34;
+    const ex = cx + lookShift;
+
+    // Expressive eyebrows (raised excitedly when cheering)
+    const browLift = cheering ? -1.4 : 0;
+    ctx.strokeStyle = '#1c120d';
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ex - eyeSpread - 1.6, eyeY - 2.3 + browLift);
+    ctx.lineTo(ex - eyeSpread + 1.4, eyeY - 2.9 + browLift);
+    ctx.moveTo(ex + eyeSpread - 1.4, eyeY - 2.9 + browLift);
+    ctx.lineTo(ex + eyeSpread + 1.6, eyeY - 2.3 + browLift);
+    ctx.stroke();
+
+    // Eyes with crisp white sclera + dark pupils looking toward fighters
+    [-eyeSpread, eyeSpread].forEach((dx) => {
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.ellipse(ex + dx, eyeY, 1.85, 1.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#18100c';
+      ctx.beginPath();
+      ctx.arc(ex + dx + lookShift * 0.35, eyeY, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Subtle nose highlight
+    ctx.fillStyle = 'rgba(110, 62, 38, 0.45)';
+    ctx.beginPath();
+    ctx.arc(ex + lookShift * 0.25, cy + radius * 0.1, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Smiling / open cheering mouth
+    const mouthY = cy + radius * 0.38;
+    if (cheering) {
+      ctx.fillStyle = '#6b141a';
+      ctx.beginPath();
+      ctx.ellipse(ex, mouthY, 2.7, 2.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(ex - 1.6, mouthY - 1.5, 3.2, 0.9);
+    } else {
+      ctx.strokeStyle = '#3b1f16';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(ex, mouthY - 0.8, 2.3, 0.18 * Math.PI, 0.82 * Math.PI);
+      ctx.stroke();
+    }
+  }
+
+  private drawAltarArenaBackground(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+
+    // Jungle foliage & mossy stone outer bleed for ultrawide zoom/shake safety
+    ctx.fillStyle = '#161710';
+    ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
+
+    if (this.altarBgLoaded && this.altarBgImage) {
+      // 16:9 Jungle Sun-Altar painting aligned so the foreground altar stones sit cleanly at GROUND_Y=592
+      ctx.drawImage(this.altarBgImage, -160, -108, 1600, 900);
+    } else {
+      this.drawArenaFloor(engine);
+    }
+
+    // 1. Live Flowing Left & Right Waterfalls + Rising Cliff Spray Mist
+    this.drawAltarWaterfalls(engine);
+
+    // 2. Drifting Golden Sunbeams piercing across the Jungle Pyramid & Altar
+    ctx.save();
+    const rayPulse = 0.055 + Math.sin(t * 0.9) * 0.015 + engine.stagePulse * 0.05;
+    [390, 610, 820].forEach((bx, idx) => {
+      const sway = Math.sin(t * 0.5 + idx * 1.1) * 12;
+      const grad = ctx.createLinearGradient(bx + 190 + sway, -90, bx - 160 + sway, 620);
+      grad.addColorStop(0, `rgba(254, 249, 195, ${(rayPulse * 1.15).toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(253, 224, 71, ${(rayPulse * 0.45).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx + 150 + sway, -110);
+      ctx.lineTo(bx + 255 + sway, -110);
+      ctx.lineTo(bx - 125 + sway, 620);
+      ctx.lineTo(bx - 215 + sway, 620);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // 3. Reactive Sun-Calendar Altar Dial & Obelisk Pillars responding to combat
+    this.drawReactiveAltarEffects(engine);
+
+    // 4. Floating Golden-Emerald Jungle Spores & Sunbeam Motes
+    ctx.save();
+    for (let i = 0; i < 22; i++) {
+      const mx = ((i * 83 + t * (11 + (i % 4) * 3.2)) % 1360) - 40;
+      const my = 110 + ((i * 57 + Math.sin(t * 1.15 + i) * 24) % 460);
+      const r = 1.2 + (i % 3) * 0.55;
+      const a = 0.22 + 0.2 * Math.sin(t * 2.2 + i * 1.3) + engine.stagePulse * 0.18;
+      ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.8, a).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawAltarWaterfalls(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+    const surge = Math.min(1, engine.stagePulse * 0.8 + (engine.screenShake > 2 ? 0.4 : 0));
+    const flowSpeed = 285 + surge * 155;
+
+    ctx.save();
+
+    // --- LEFT SHEER CLIFF WATERFALL (x ~ -10..178, y ~ -55..545) ---
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-18, -60, 202, 608);
+    ctx.clip();
+
+    // Animated cool-aqua current wash so bright foam ribbons read vividly as flowing water
+    const leftSheen = ctx.createLinearGradient(0, -40, 170, 530);
+    leftSheen.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+    leftSheen.addColorStop(0.5, 'rgba(125, 211, 252, 0.24)');
+    leftSheen.addColorStop(1, 'rgba(224, 247, 250, 0.08)');
+    ctx.fillStyle = leftSheen;
+    ctx.fillRect(-10, -55, 185, 595);
+
+    // Scrolling multi-speed aqua & bright white rushing water streams
+    for (let i = 0; i < 24; i++) {
+      const baseRx = -2 + ((i * 8.4 + Math.sin(i * 2.1) * 3.5) % 162);
+      const streamLen = 58 + (i % 4) * 28;
+      const span = 640;
+      const ry = ((t * (flowSpeed + (i % 4) * 42) + i * 63) % span) - 90;
+      const rx = baseRx + Math.sin(t * 6 + ry * 0.03 + i) * 2.2;
+      const w = 2.6 + (i % 3) * 1.5;
+
+      const sGrad = ctx.createLinearGradient(rx, ry, rx, ry + streamLen);
+      sGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      sGrad.addColorStop(
+        0.35,
+        i % 3 === 0
+          ? `rgba(125, 211, 252, ${(0.42 + surge * 0.22).toFixed(2)})`
+          : `rgba(255, 255, 255, ${(0.56 + surge * 0.24).toFixed(2)})`
+      );
+      sGrad.addColorStop(0.75, `rgba(240, 253, 255, ${(0.45 + surge * 0.2).toFixed(2)})`);
+      sGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sGrad;
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, w, streamLen, w * 0.5);
+      ctx.fill();
+    }
+
+    // Sparkling falling water droplets in left cliff gorge
+    for (let d = 0; d < 18; d++) {
+      const dx = 6 + ((d * 9.3 + Math.sin(t * 2 + d) * 6) % 150);
+      const dy = ((t * (flowSpeed * 1.2 + d * 11) + d * 47) % 580) - 40;
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.52 + surge * 0.25).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, 1.4, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Billowing rising mist & bubbling splash foam at Left Waterfall Base
+    for (let m = 0; m < 7; m++) {
+      const mx = 6 + m * 26 + Math.sin(t * 1.6 + m) * 12;
+      const my = 492 + Math.cos(t * 2.1 + m * 1.3) * 10 - surge * 12;
+      const mr = 46 + (m % 2) * 18 + surge * 20;
+      const mGrad = ctx.createRadialGradient(mx, my, 4, mx, my, mr);
+      mGrad.addColorStop(0, `rgba(240, 253, 255, ${(0.34 + surge * 0.22).toFixed(2)})`);
+      mGrad.addColorStop(0.55, 'rgba(186, 230, 253, 0.14)');
+      mGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.fillStyle = mGrad;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // --- RIGHT TERRACED 3-TIER WATERFALL (x ~ 865..1240, y ~ 225..552) ---
+    const tiers = [
+      { x: 1018, y: 224, w: 210, h: 112 },
+      { x: 956, y: 334, w: 272, h: 72 },
+      { x: 872, y: 400, w: 350, h: 154 },
+    ];
+    tiers.forEach((tier, tIdx) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(tier.x, tier.y, tier.w, tier.h);
+      ctx.clip();
+
+      // Cool aqua water flow base tint per terrace
+      const tWater = ctx.createLinearGradient(tier.x, tier.y, tier.x, tier.y + tier.h);
+      tWater.addColorStop(0, 'rgba(125, 211, 252, 0.18)');
+      tWater.addColorStop(0.6, 'rgba(56, 189, 248, 0.22)');
+      tWater.addColorStop(1, 'rgba(224, 247, 250, 0.12)');
+      ctx.fillStyle = tWater;
+      ctx.fillRect(tier.x, tier.y, tier.w, tier.h);
+
+      for (let i = 0; i < 18; i++) {
+        const baseRx = tier.x + 8 + ((i * (tier.w / 18.2) + Math.sin(i * 1.7 + tIdx) * 4) % (tier.w - 16));
+        const streamLen = 32 + (i % 3) * 16;
+        const ry =
+          tier.y -
+          28 +
+          ((t * (235 + (i % 4) * 34 + surge * 135) + i * 37 + tIdx * 29) % (tier.h + 48));
+        const rx = baseRx + Math.sin(t * 7 + ry * 0.04 + i) * 1.6;
+        const w = 2.3 + (i % 3) * 1.25;
+
+        const rGrad = ctx.createLinearGradient(rx, ry, rx, ry + streamLen);
+        rGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        rGrad.addColorStop(
+          0.45,
+          i % 3 === 0
+            ? `rgba(125, 211, 252, ${(0.44 + surge * 0.2).toFixed(2)})`
+            : `rgba(255, 255, 255, ${(0.64 + surge * 0.22).toFixed(2)})`
+        );
+        rGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = rGrad;
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, w, streamLen, w * 0.5);
+        ctx.fill();
+      }
+
+      // Churning bubbling foam crest along the top lip of each terrace step
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.36 + 0.12 * Math.sin(t * 7 + tIdx)).toFixed(2)})`;
+      for (let k = 0; k < 9; k++) {
+        const fx = tier.x + 12 + k * (tier.w / 9.2) + Math.sin(t * 5.5 + k) * 6;
+        ctx.beginPath();
+        ctx.ellipse(fx, tier.y + 4, 13, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    // Right waterfall swirling plunge-pool foam & rising mist
+    for (let m = 0; m < 6; m++) {
+      const mx = 885 + m * 56 + Math.sin(t * 1.8 + m * 1.4) * 11;
+      const my = 528 + Math.cos(t * 2.3 + m) * 7 - surge * 9;
+      const mr = 38 + (m % 2) * 15 + surge * 16;
+      const mGrad = ctx.createRadialGradient(mx, my, 3, mx, my, mr);
+      mGrad.addColorStop(0, `rgba(240, 253, 255, ${(0.34 + surge * 0.2).toFixed(2)})`);
+      mGrad.addColorStop(0.6, 'rgba(186, 230, 253, 0.12)');
+      mGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+      ctx.fillStyle = mGrad;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private drawReactiveAltarEffects(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+    const cx = 640;
+    const cy = 656;
+    const pulse = engine.stagePulse;
+    const maxMeter = Math.max(engine.fighters[0].meter, engine.fighters[1].meter);
+    const ultReady = maxMeter >= 100;
+    const glowColor = pulse > 0.05 ? engine.stagePulseColor : ultReady ? '#fde047' : '#f59e0b';
+    const baseGlowAlpha = 0.14 + Math.sin(t * 2.4) * 0.04 + (ultReady ? 0.14 : 0) + pulse * 0.42;
+
+    ctx.save();
+
+    // 1. Living Sun-Calendar Medallion Aura embedded in Foreground Altar Floor
+    const sunGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 315);
+    sunGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.65, baseGlowAlpha).toFixed(2)})`);
+    sunGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(baseGlowAlpha * 0.45).toFixed(2)})`);
+    sunGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, 0.275);
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 315, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glowing Sun-Dial Concentric Carved Rings
+    ctx.strokeStyle = glowColor;
+    ctx.globalAlpha = Math.min(0.85, 0.22 + pulse * 0.65 + (ultReady ? 0.22 : 0));
+    ctx.lineWidth = 4 + pulse * 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 292, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.5 + pulse * 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 185, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Orbiting Sun-Dial Altar Glyphs around the ring
+    for (let g = 0; g < 12; g++) {
+      const ang = (g / 12) * Math.PI * 2 + t * (0.18 + pulse * 0.8);
+      const gx = Math.cos(ang) * 240;
+      const gy = Math.sin(ang) * 240;
+      ctx.fillStyle = g % 2 === 0 ? '#fef08a' : glowColor;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 5 + pulse * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Expanding Reactive Shockwave Ring across Altar when hits/specials/ultimates land!
+    if (pulse > 0.03) {
+      const waveR = 60 + (1 - pulse) * 320;
+      ctx.strokeStyle = engine.stagePulseColor;
+      ctx.globalAlpha = Math.min(0.9, pulse * 0.95);
+      ctx.lineWidth = 8 * pulse + 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, waveR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Reactive Fighter Footstep / Aura Connection to Altar Stones
+    for (const f of engine.fighters) {
+      const distFromAltar = Math.abs(f.x - cx);
+      if (distFromAltar < 340 && f.y > -45) {
+        const footAlpha = (1 - distFromAltar / 340) * (0.2 + pulse * 0.35 + (f.meter >= 100 ? 0.2 : 0));
+        const fGrad = ctx.createRadialGradient(f.x, GROUND_Y + 6, 4, f.x, GROUND_Y + 6, 75);
+        fGrad.addColorStop(0, `rgba(253, 224, 71, ${footAlpha.toFixed(2)})`);
+        fGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.ellipse(f.x, GROUND_Y + 6, 75, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 3. Reactive Carved Obelisk Pillar Glyphs on Left & Right Altar Corners
+    const obeliskAlpha = Math.min(0.95, 0.22 + pulse * 0.75 + (ultReady ? 0.25 : 0));
+    [-72, 1336].forEach((ox) => {
+      const oGrad = ctx.createLinearGradient(ox, 200, ox, 540);
+      oGrad.addColorStop(0, 'rgba(254, 240, 138, 0)');
+      oGrad.addColorStop(0.45, `rgba(253, 224, 71, ${(obeliskAlpha * 0.55).toFixed(2)})`);
+      oGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = oGrad;
+      ctx.fillRect(ox - 16, 200, 32, 340);
+
+      for (let r = 0; r < 5; r++) {
+        const ry = 250 + r * 54;
+        const flicker = 0.65 + 0.35 * Math.sin(t * 4.5 + r + ox);
+        ctx.fillStyle = glowColor;
+        ctx.globalAlpha = obeliskAlpha * flicker;
+        ctx.beginPath();
+        ctx.roundRect(ox - 6, ry, 12, 18, 3);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    ctx.restore();
   }
 
   private drawRoyalKingOnThrone(engine: FightingEngine): void {

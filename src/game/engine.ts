@@ -34,7 +34,7 @@ export class FightingEngine {
 
   public mode: GameMode = 'arcade';
   public difficulty: Difficulty = 'fighter';
-  public stageId: ArenaStageId = 'temple';
+  public stageId: ArenaStageId = 'altar';
   public arcadeQueue: CharacterId[] = [];
   public arcadeStage = 1;
   public arcadeTotalStages = 4;
@@ -60,6 +60,9 @@ export class FightingEngine {
   public darkOverlayAlpha = 0;
   public eclipseOverlayAlpha = 0;
   public crowdCheerTimer = 0;
+  public stagePulse = 0;
+  public stagePulseColor = '#fbbf24';
+  public stagePulseX = STAGE_CENTER;
   public bgTime = 0;
 
   public camX = STAGE_CENTER;
@@ -244,6 +247,10 @@ export class FightingEngine {
     // Decay ambient screen overlays smoothly even during hitstop
     if (this.screenFlashAlpha > 0) this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - 0.045);
     if (this.crowdCheerTimer > 0) this.crowdCheerTimer--;
+    if (this.stagePulse > 0) {
+      this.stagePulse *= 0.91;
+      if (this.stagePulse < 0.01) this.stagePulse = 0;
+    }
 
     // Screen shake decay
     if (this.screenShake > 0) {
@@ -1014,6 +1021,7 @@ export class FightingEngine {
     this.screenFlashColor = def.palette.energySecondary;
     this.screenShake = 12;
     this.crowdCheerTimer = 90;
+    this.triggerStagePulse(f.x, def.palette.glow, 1.0);
     this.spawnBurst(f.x, -72, def.palette.glow, 32, 'star');
     this.spawnRing(f.x, -72, def.palette.glow, 24);
     audio.playUltimateFlash();
@@ -1533,6 +1541,7 @@ export class FightingEngine {
     audio.playHit(isHeavy ? 'heavy' : 'light', strikeKind);
 
     const atkPalette = CHARACTERS[attacker.charId].palette;
+    this.triggerStagePulse(impactX, atkPalette.glow, isHeavy ? 0.95 : 0.45);
     this.spawnBurst(impactX, impactY, isHeavy ? atkPalette.glow : '#fde047', isHeavy ? 18 : 10, 'spark');
     this.spawnRing(impactX, impactY, isHeavy ? atkPalette.energySecondary : '#ffffff', isHeavy ? 24 : 14);
 
@@ -1766,6 +1775,7 @@ export class FightingEngine {
     this.slowmoFrames = 44;
     this.hitstopFrames = 10;
     this.screenShake = 20;
+    this.triggerStagePulse(STAGE_CENTER, '#f59e0b', 1.0);
     this.screenFlashAlpha = 0.78;
     this.screenFlashColor = '#ffffff';
     this.crowdCheerTimer = 140;
@@ -1996,6 +2006,12 @@ export class FightingEngine {
       c.life--;
       if (c.life <= 0) this.callouts.splice(i, 1);
     }
+  }
+
+  private triggerStagePulse(x: number, color: string, strength: number): void {
+    this.stagePulseX = x;
+    this.stagePulseColor = color;
+    this.stagePulse = Math.max(this.stagePulse, Math.min(1, strength));
   }
 
   private updateCamera(): void {

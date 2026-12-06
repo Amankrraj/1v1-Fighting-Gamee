@@ -125,18 +125,25 @@ export function App() {
     audio.setDucked(screen === 'playing' && (paused || showControls));
   }, [screen, paused, showControls]);
 
-  // Unlock Web Audio on first pointer/key gesture anywhere so Lobby BGM starts seamlessly
+  // Unlock Web Audio on first user gesture anywhere (capture phase for mobile touch + desktop click/key)
   useEffect(() => {
     const unsub = audio.onUnlockChange((unlocked) => setAudioUnlocked(unlocked));
     const unlockOnce = () => {
       audio.unlock();
     };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('keydown', unlockOnce, { passive: true });
+    const opts: AddEventListenerOptions = { passive: true, capture: true };
+    window.addEventListener('click', unlockOnce, opts);
+    window.addEventListener('touchend', unlockOnce, opts);
+    window.addEventListener('mousedown', unlockOnce, opts);
+    window.addEventListener('pointerup', unlockOnce, opts);
+    window.addEventListener('keydown', unlockOnce, opts);
     return () => {
       unsub();
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('keydown', unlockOnce);
+      window.removeEventListener('click', unlockOnce, opts);
+      window.removeEventListener('touchend', unlockOnce, opts);
+      window.removeEventListener('mousedown', unlockOnce, opts);
+      window.removeEventListener('pointerup', unlockOnce, opts);
+      window.removeEventListener('keydown', unlockOnce, opts);
     };
   }, []);
 

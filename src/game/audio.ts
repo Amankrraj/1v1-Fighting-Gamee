@@ -29,10 +29,10 @@ class ArcadeAudio {
   private bgmVolume = 0.75;
   private sfxVolume = 0.85;
   private ducked = false;
-  private resuming = false;
+  private resumeStartedAt = 0;
   private noiseBuffer: AudioBuffer | null = null;
   private activeVoices = 0;
-  private readonly maxVoices = 16;
+  private readonly maxVoices = 20;
   private lastChannelMs: Record<string, number> = {};
 
   // Lookahead BGM scheduler state
@@ -116,31 +116,64 @@ class ArcadeAudio {
       this.ctx = new AudioCtx();
       this.setupMasterChain(this.ctx);
       this.createNoiseBuffer();
+      this.ctx.onstatechange = () => {
+        this.syncBgmOutput();
+        this.notifyUnlock();
+      };
     }
-    if (this.ctx && this.ctx.state === 'suspended' && !this.resuming) {
-      this.resuming = true;
-      this.ctx
-        .resume()
-        .then(() => {
-          this.syncBgmOutput();
-          this.notifyUnlock();
-        })
-        .catch(() => {})
-        .finally(() => {
-          this.resuming = false;
-        });
+
+    if (this.ctx && this.ctx.state !== 'running') {
+      try {
+        const silent = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.ctx.destination);
+        src.start(0);
+        src.onended = () => {
+          try {
+            src.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      } catch {
+        // ignore
+      }
+
+      const nowMs = performance.now();
+      if (nowMs - this.resumeStartedAt > 350) {
+        this.resumeStartedAt = nowMs;
+        this.ctx
+          .resume()
+          .then(() => {
+            this.resumeStartedAt = 0;
+            this.syncBgmOutput();
+            this.notifyUnlock();
+          })
+          .catch(() => {
+            this.resumeStartedAt = 0;
+          });
+      }
     } else if (this.ctx && this.ctx.state === 'running') {
+      this.resumeStartedAt = 0;
       this.syncBgmOutput();
       this.notifyUnlock();
     }
   }
 
   private setupMasterChain(ctx: AudioContext): void {
+    const masterLimiter = ctx.createDynamicsCompressor();
+    masterLimiter.threshold.setValueAtTime(-1.5, ctx.currentTime);
+    masterLimiter.knee.setValueAtTime(4, ctx.currentTime);
+    masterLimiter.ratio.setValueAtTime(12, ctx.currentTime);
+    masterLimiter.attack.setValueAtTime(0.002, ctx.currentTime);
+    masterLimiter.release.setValueAtTime(0.08, ctx.currentTime);
+    masterLimiter.connect(ctx.destination);
+
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(this.muted ? 0 : 0.95, ctx.currentTime);
-    masterGain.connect(ctx.destination);
+    masterGain.connect(masterLimiter);
 
-    // Independent SFX bus (with compressor so rapid hits never distort)
     const sfxCompressor = ctx.createDynamicsCompressor();
     sfxCompressor.threshold.setValueAtTime(-14, ctx.currentTime);
     sfxCompressor.knee.setValueAtTime(14, ctx.currentTime);
@@ -153,7 +186,6 @@ class ArcadeAudio {
     sfxCompressor.connect(sfxGain);
     sfxGain.connect(masterGain);
 
-    // Independent BGM bus (so fighting SFX never duck or squash the music!)
     const bgmLimiter = ctx.createDynamicsCompressor();
     bgmLimiter.threshold.setValueAtTime(-10, ctx.currentTime);
     bgmLimiter.knee.setValueAtTime(12, ctx.currentTime);
@@ -388,21 +420,22 @@ class ArcadeAudio {
   ): void {
     if (!this.ctx || !this.bgmLimiter) return;
     const ctx = this.ctx;
+    const t = Math.max(time, ctx.currentTime + 0.004);
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
 
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.setValueAtTime(freq, t);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoffHz, time);
+    filter.frequency.setValueAtTime(cutoffHz, t);
 
     const attack = Math.min(0.024, dur * 0.22);
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(vol, time + attack);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-    gain.gain.linearRampToValueAtTime(0.00001, time + dur + 0.015);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + attack);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    gain.gain.linearRampToValueAtTime(0.00001, t + dur + 0.015);
 
     osc.connect(filter).connect(gain).connect(this.bgmLimiter);
     osc.onended = () => {
@@ -414,22 +447,23 @@ class ArcadeAudio {
         // ignore
       }
     };
-    osc.start(time);
-    osc.stop(time + dur + 0.025);
+    osc.start(t);
+    osc.stop(t + dur + 0.025);
   }
 
   private scheduleKick(time: number, vol = 0.42): void {
     if (!this.ctx || !this.bgmLimiter) return;
     const ctx = this.ctx;
+    const t = Math.max(time, ctx.currentTime + 0.004);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(128, time);
-    osc.frequency.exponentialRampToValueAtTime(42, time + 0.13);
-    gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(vol, time + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
-    gain.gain.linearRampToValueAtTime(0.00001, time + 0.16);
+    osc.frequency.setValueAtTime(128, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.13);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    gain.gain.linearRampToValueAtTime(0.00001, t + 0.16);
     osc.connect(gain).connect(this.bgmLimiter);
     osc.onended = () => {
       try {
@@ -439,22 +473,23 @@ class ArcadeAudio {
         // ignore
       }
     };
-    osc.start(time);
-    osc.stop(time + 0.175);
+    osc.start(t);
+    osc.stop(t + 0.175);
   }
 
   private scheduleWarmSnare(time: number, vol = 0.24): void {
     if (!this.ctx || !this.bgmLimiter || !this.noiseBuffer) return;
     const ctx = this.ctx;
+    const t = Math.max(time, ctx.currentTime + 0.004);
 
     const body = ctx.createOscillator();
     const bodyGain = ctx.createGain();
     body.type = 'triangle';
-    body.frequency.setValueAtTime(185, time);
-    body.frequency.exponentialRampToValueAtTime(92, time + 0.08);
-    bodyGain.gain.setValueAtTime(0.0001, time);
-    bodyGain.gain.linearRampToValueAtTime(vol * 0.72, time + 0.006);
-    bodyGain.gain.linearRampToValueAtTime(0.00001, time + 0.095);
+    body.frequency.setValueAtTime(185, t);
+    body.frequency.exponentialRampToValueAtTime(92, t + 0.08);
+    bodyGain.gain.setValueAtTime(0.0001, t);
+    bodyGain.gain.linearRampToValueAtTime(vol * 0.72, t + 0.006);
+    bodyGain.gain.linearRampToValueAtTime(0.00001, t + 0.095);
     body.connect(bodyGain).connect(this.bgmLimiter);
     body.onended = () => {
       try {
@@ -464,19 +499,19 @@ class ArcadeAudio {
         // ignore
       }
     };
-    body.start(time);
-    body.stop(time + 0.11);
+    body.start(t);
+    body.stop(t + 0.11);
 
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1050, time);
+    filter.frequency.setValueAtTime(1050, t);
     filter.Q.value = 0.9;
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.0001, time);
-    nGain.gain.linearRampToValueAtTime(vol * 0.55, time + 0.008);
-    nGain.gain.linearRampToValueAtTime(0.00001, time + 0.11);
+    nGain.gain.setValueAtTime(0.0001, t);
+    nGain.gain.linearRampToValueAtTime(vol * 0.55, t + 0.008);
+    nGain.gain.linearRampToValueAtTime(0.00001, t + 0.11);
     src.connect(filter).connect(nGain).connect(this.bgmLimiter);
     src.onended = () => {
       try {
@@ -487,8 +522,8 @@ class ArcadeAudio {
         // ignore
       }
     };
-    src.start(time);
-    src.stop(time + 0.125);
+    src.start(t);
+    src.stop(t + 0.125);
   }
 
   // 8-Bar Synthwave Dojo Lobby Song (Am9 -> Fmaj7 -> Dm9 -> E7 -> Am9 -> Fmaj7 -> G6 -> E7)
@@ -653,10 +688,10 @@ class ArcadeAudio {
     return { ctx: this.ctx, out: this.sfxCompressor };
   }
 
-  private trackVoice(node: AudioScheduledSourceNode, cleanupNodes: AudioNode[]): void {
+  private trackVoice(node: AudioScheduledSourceNode, cleanupNodes: AudioNode[], maxLifeMs = 1100): void {
     this.activeVoices++;
     let cleaned = false;
-    node.onended = () => {
+    const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
       this.activeVoices = Math.max(0, this.activeVoices - 1);
@@ -668,6 +703,10 @@ class ArcadeAudio {
         }
       }
     };
+    node.onended = cleanup;
+    if (typeof window !== 'undefined') {
+      window.setTimeout(cleanup, maxLifeMs);
+    }
   }
 
   public playUiSelect(): void {

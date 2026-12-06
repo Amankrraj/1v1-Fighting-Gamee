@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { CHARACTERS } from '../game/characters';
 import { CharacterId } from '../game/types';
 
@@ -8,6 +8,7 @@ interface FighterAvatarProps {
   className?: string;
   flip?: boolean;
   transparentBg?: boolean;
+  circle?: boolean;
 }
 
 export const FighterAvatar: React.FC<FighterAvatarProps> = ({
@@ -16,9 +17,13 @@ export const FighterAvatar: React.FC<FighterAvatarProps> = ({
   className = '',
   flip = false,
   transparentBg = false,
+  circle = false,
 }) => {
+  const uid = useId().replace(/:/g, '');
   const def = CHARACTERS[charId];
   const pal = def.palette;
+  const bgGradId = `bg-${charId}-${uid}`;
+  const clipId = `clip-${charId}-${uid}`;
 
   return (
     <svg
@@ -30,20 +35,30 @@ export const FighterAvatar: React.FC<FighterAvatarProps> = ({
       aria-label={def.name}
     >
       <defs>
-        <linearGradient id={`bg-${charId}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={bgGradId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor={pal.uiGradient[0]} />
           <stop offset="100%" stopColor={pal.uiGradient[1]} />
         </linearGradient>
+        {circle && (
+          <clipPath id={clipId}>
+            <circle cx="50" cy="50" r="48" />
+          </clipPath>
+        )}
       </defs>
 
-      {/* Vibrant backdrop with diagonal arcade speed-stripe (omitted when transparentBg is true) */}
-      {!transparentBg && (
-        <>
-          <rect width="100" height="100" rx="14" fill={`url(#bg-${charId})`} />
-          <polygon points="0,78 100,45 100,100 0,100" fill="rgba(16,8,24,0.38)" />
-          <polygon points="62,0 82,0 52,100 32,100" fill="rgba(255,255,255,0.12)" />
-        </>
-      )}
+      <g clipPath={circle ? `url(#${clipId})` : undefined}>
+        {/* Vibrant backdrop with diagonal arcade speed-stripe (omitted when transparentBg is true) */}
+        {!transparentBg && (
+          <>
+            {circle ? (
+              <circle cx="50" cy="50" r="48" fill={`url(#${bgGradId})`} />
+            ) : (
+              <rect width="100" height="100" rx="14" fill={`url(#${bgGradId})`} />
+            )}
+            <polygon points="0,78 100,45 100,100 0,100" fill="rgba(16,8,24,0.38)" />
+            <polygon points="62,0 82,0 52,100 32,100" fill="rgba(255,255,255,0.12)" />
+          </>
+        )}
 
       {/* Shoulders */}
       <path
@@ -151,6 +166,7 @@ export const FighterAvatar: React.FC<FighterAvatarProps> = ({
           <polygon points="78,82 64,64 56,86" fill={pal.secondary} stroke="#150d1e" strokeWidth="3" />
         </>
       )}
+      </g>
     </svg>
   );
 };

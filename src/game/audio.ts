@@ -41,7 +41,9 @@ class ArcadeAudio {
   private nextStepTime = 0;
   private stepIndex = 0;
 
-  // Optional user-uploaded custom BGM songs for Lobby & In-Game Battle
+  // Built-in theme song (/bgm.mp3) + optional user-uploaded overrides for Lobby & Battle
+  private defaultBgmEl: HTMLAudioElement | null = null;
+  private defaultBgmErrored = false;
   private customUrls: { lobby: string | null; battle: string | null } = {
     lobby: null,
     battle: null,
@@ -91,7 +93,27 @@ class ArcadeAudio {
   }
 
   public isUnlocked(): boolean {
-    return Boolean(this.ctx && this.ctx.state === 'running');
+    return Boolean(
+      (this.ctx && this.ctx.state === 'running') ||
+        (this.defaultBgmEl && !this.defaultBgmEl.paused) ||
+        (this.customEls.lobby && !this.customEls.lobby.paused) ||
+        (this.customEls.battle && !this.customEls.battle.paused)
+    );
+  }
+
+  private ensureDefaultBgmElement(): HTMLAudioElement | null {
+    if (this.defaultBgmErrored || typeof Audio === 'undefined') return null;
+    if (!this.defaultBgmEl) {
+      const el = new Audio('/bgm.mp3');
+      el.loop = true;
+      el.preload = 'auto';
+      el.addEventListener('error', () => {
+        this.defaultBgmErrored = true;
+        this.syncBgmOutput();
+      });
+      this.defaultBgmEl = el;
+    }
+    return this.defaultBgmEl;
   }
 
   public onUnlockChange(cb: (unlocked: boolean) => void): () => void {
@@ -108,6 +130,9 @@ class ArcadeAudio {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
+    // Trigger HTML5 BGM playback synchronously inside the user gesture before any async resume
+    this.syncCustomAudioElements(true);
+
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -335,28 +360,51 @@ class ArcadeAudio {
     this.syncBgmOutput();
   }
 
-  private syncCustomAudioElements(): void {
+  private syncCustomAudioElements(fromGesture = false): void {
     const activeVol =
       this.muted || !this.bgmEnabled
         ? 0
         : Math.max(0, Math.min(1, (this.ducked ? 0.35 : 1) * this.bgmVolume));
+    const canStartPlayback =
+      !this.muted && this.bgmEnabled && (fromGesture || this.isUnlocked());
+
+    const activeCustomSlot =
+      this.musicMode !== 'none' && this.customEls[this.musicMode] ? this.musicMode : null;
 
     (['lobby', 'battle'] as const).forEach((slot) => {
       const el = this.customEls[slot];
       if (!el) return;
       el.volume = activeVol;
-      const shouldPlay =
-        this.musicMode === slot && !this.muted && this.bgmEnabled && this.isUnlocked();
+      const shouldPlay = this.musicMode === slot && canStartPlayback;
       if (shouldPlay) {
         if (el.paused) {
-          el.play().catch(() => {});
+          el.play()
+            .then(() => this.notifyUnlock())
+            .catch(() => {});
         }
-      } else {
-        if (!el.paused) {
-          el.pause();
-        }
+      } else if (!el.paused) {
+        el.pause();
       }
     });
+
+    const defaultEl =
+      this.musicMode !== 'none' && !activeCustomSlot
+        ? this.ensureDefaultBgmElement()
+        : this.defaultBgmEl;
+    if (defaultEl) {
+      defaultEl.volume = Math.max(0, Math.min(1, activeVol * 0.72));
+      const shouldPlayDefault =
+        this.musicMode !== 'none' && !activeCustomSlot && !this.defaultBgmErrored && canStartPlayback;
+      if (shouldPlayDefault) {
+        if (defaultEl.paused) {
+          defaultEl.play()
+            .then(() => this.notifyUnlock())
+            .catch(() => {});
+        }
+      } else if (!defaultEl.paused) {
+        defaultEl.pause();
+      }
+    }
   }
 
   private syncBgmOutput(): void {
@@ -366,9 +414,15 @@ class ArcadeAudio {
     const usingCustom =
       (this.musicMode === 'lobby' && Boolean(this.customEls.lobby)) ||
       (this.musicMode === 'battle' && Boolean(this.customEls.battle));
+    const usingDefaultTrack =
+      (this.musicMode === 'lobby' || this.musicMode === 'battle') &&
+      !usingCustom &&
+      !this.defaultBgmErrored &&
+      typeof Audio !== 'undefined';
 
     const shouldRunSynth =
       !usingCustom &&
+      !usingDefaultTrack &&
       Boolean(this.ctx) &&
       this.ctx!.state === 'running' &&
       !this.muted &&

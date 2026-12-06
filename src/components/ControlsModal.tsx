@@ -557,7 +557,7 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
                   CUSTOM BGM SONGS (OPTIONAL MP3 / WAV / OGG)
                 </div>
                 <p className="text-[11px] text-white/65">
-                  By default, built-in Lobby &amp; Battle synth songs play automatically. You can also load your own audio files below:
+                  Your custom background soundtrack plays in both Lobby &amp; In-Game Battle automatically. You can override either slot below:
                 </p>
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -573,7 +573,7 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({
                             {slot === 'lobby' ? 'LOBBY BGM SONG' : 'IN-GAME FIGHT BGM'}
                           </div>
                           <div className="truncate text-[10px] text-amber-200/80">
-                            {trackName ?? (slot === 'lobby' ? 'Built-in: Dojo Lounge' : 'Built-in: Arena Theme')}
+                            {trackName ?? 'Built-in: Custom Soundtrack (bgm.mp3)'}
                           </div>
                         </div>
 

@@ -24,7 +24,7 @@ import { ControlSettings, formatKeyCode } from '../game/controls';
 import { LogoSettings } from '../game/logo';
 import { formatModeLabel } from '../game/storage';
 import { ViewportState } from '../game/useViewport';
-import { CharacterId, Difficulty, GameMode, HighScoreEntry } from '../game/types';
+import { ArenaStageId, CharacterId, Difficulty, GameMode, HighScoreEntry } from '../game/types';
 import { FighterAvatar } from './FighterAvatar';
 import { GameLogo } from './GameLogo';
 
@@ -33,6 +33,7 @@ interface StartScreenProps {
   p2Char: CharacterId;
   mode: GameMode;
   difficulty: Difficulty;
+  stageId: ArenaStageId;
   highScores: HighScoreEntry[];
   muted: boolean;
   musicOn: boolean;
@@ -46,6 +47,7 @@ interface StartScreenProps {
   onSelectP2: (id: CharacterId) => void;
   onSelectMode: (mode: GameMode) => void;
   onSelectDifficulty: (diff: Difficulty) => void;
+  onSelectStage: (stage: ArenaStageId) => void;
   onToggleMute: () => void;
   onToggleMusic: () => void;
   onUnlockAudio: () => void;
@@ -61,6 +63,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   p2Char,
   mode,
   difficulty,
+  stageId,
   highScores,
   muted,
   musicOn,
@@ -74,6 +77,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   onSelectP2,
   onSelectMode,
   onSelectDifficulty,
+  onSelectStage,
   onToggleMute,
   onToggleMusic,
   onUnlockAudio,
@@ -135,7 +139,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
   return (
     <div
-      className={`safe-area-hud fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-[#160922]/55 via-[#1b0b26]/35 to-[#12071b]/75 ${
+      className={`safe-area-hud fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-[#160922]/45 via-[#1b0b26]/20 to-[#12071b]/65 ${
         compact ? 'px-3 py-1.5' : 'p-3 sm:p-5'
       }`}
     >
@@ -592,31 +596,62 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 ))}
               </div>
 
-              {mode !== 'versus' && (
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1">
                   <span className="hidden text-[11px] font-extrabold tracking-wider text-white/55 sm:inline">
-                    CPU:
+                    MAP:
                   </span>
-                  {(['rookie', 'fighter', 'master'] as Difficulty[]).map((d) => (
+                  {(
+                    [
+                      { id: 'temple', label: 'TEMPLE' },
+                      { id: 'dojo', label: 'DOJO' },
+                    ] as const
+                  ).map((m) => (
                     <button
-                      key={d}
+                      key={m.id}
                       type="button"
                       onClick={() => {
                         audio.unlock();
                         audio.playUiSelect();
-                        onSelectDifficulty(d);
+                        onSelectStage(m.id);
                       }}
                       className={`rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider transition sm:px-2.5 sm:text-[11px] ${
-                        difficulty === d
-                          ? 'border border-amber-300 bg-amber-500/30 text-yellow-200'
+                        stageId === m.id
+                          ? 'border border-emerald-300 bg-emerald-500/30 text-emerald-200'
                           : 'border border-white/10 bg-white/5 text-white/60 hover:text-white'
                       }`}
                     >
-                      {d}
+                      {m.label}
                     </button>
                   ))}
                 </div>
-              )}
+
+                {mode !== 'versus' && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="hidden text-[11px] font-extrabold tracking-wider text-white/55 sm:inline">
+                      CPU:
+                    </span>
+                    {(['rookie', 'fighter', 'master'] as Difficulty[]).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => {
+                          audio.unlock();
+                          audio.playUiSelect();
+                          onSelectDifficulty(d);
+                        }}
+                        className={`rounded-lg px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider transition sm:px-2.5 sm:text-[11px] ${
+                          difficulty === d
+                            ? 'border border-amber-300 bg-amber-500/30 text-yellow-200'
+                            : 'border border-white/10 bg-white/5 text-white/60 hover:text-white'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* FIGHTER SHOWCASE CARDS (Transparent background so live arena shows behind selected fighter!) */}

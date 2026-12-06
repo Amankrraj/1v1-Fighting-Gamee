@@ -31,9 +31,19 @@ interface FighterPose {
 
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
+  private templeBgImage: HTMLImageElement | null = null;
+  private templeBgLoaded = false;
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
+    if (typeof Image !== 'undefined') {
+      const img = new Image();
+      img.onload = () => {
+        this.templeBgLoaded = true;
+      };
+      img.src = '/arena-temple.jpg';
+      this.templeBgImage = img;
+    }
   }
 
   public render(
@@ -66,18 +76,27 @@ export class GameRenderer {
 
     // Seamless sky-to-courtyard backdrop fill so extreme aspect ratios never show black letterbox bars
     const outerGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-    outerGrad.addColorStop(0, '#1e2b58');
-    outerGrad.addColorStop(0.55, '#5b2b6e');
-    outerGrad.addColorStop(0.7, '#3b2232');
-    outerGrad.addColorStop(1, '#1a0f1c');
+    if (engine.stageId === 'temple') {
+      outerGrad.addColorStop(0, '#1e2720');
+      outerGrad.addColorStop(0.45, '#594228');
+      outerGrad.addColorStop(0.74, '#36271c');
+      outerGrad.addColorStop(1, '#1a130e');
+    } else {
+      outerGrad.addColorStop(0, '#1e2b58');
+      outerGrad.addColorStop(0.55, '#5b2b6e');
+      outerGrad.addColorStop(0.7, '#3b2232');
+      outerGrad.addColorStop(1, '#1a0f1c');
+    }
     ctx.fillStyle = outerGrad;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
-    // 1. Sky & Distant Sunset Horizon (screen-space parallax)
-    this.drawSkyAndHorizon(engine);
+    // 1. Sky & Distant Horizon (screen-space parallax)
+    if (engine.stageId === 'dojo' || !this.templeBgLoaded) {
+      this.drawSkyAndHorizon(engine);
+    }
 
     // 2. Apply dynamic camera zoom, tracking, and directional screen shake
     ctx.save();
@@ -87,11 +106,13 @@ export class GameRenderer {
     ctx.scale(effectiveZoom, effectiveZoom);
     ctx.translate(-engine.camX, -pivotY);
 
-    // 3. Mid-ground Dojo Harbor Architecture & Cheering Crowd
-    this.drawDojoBackground(engine);
-
-    // 4. Courtyard Arena Floor & Perspective Tiles
-    this.drawArenaFloor(engine);
+    // 3 & 4. Stage Architecture, Courtyard Floor & Animated Royal Terrace Spectators
+    if (engine.stageId === 'temple') {
+      this.drawTempleArenaBackground(engine);
+    } else {
+      this.drawDojoBackground(engine);
+      this.drawArenaFloor(engine);
+    }
 
     // 5. Dramatic Ultimate / Eclipse Backdrops behind fighters
     if (engine.darkOverlayAlpha > 0.01) {
@@ -462,6 +483,435 @@ export class GameRenderer {
     ctx.beginPath();
     ctx.arc(0, 0, 100, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawTempleArenaBackground(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+
+    // Warm temple stone & foliage bleed outside the 16:9 canvas for ultrawide zoom/shake safety
+    ctx.fillStyle = '#201814';
+    ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
+
+    if (this.templeBgLoaded && this.templeBgImage) {
+      // 16:9 digital painting anchored cleanly so foreground cracked courtyard aligns with GROUND_Y=592
+      ctx.drawImage(this.templeBgImage, -160, -90, 1600, 900);
+    } else {
+      // Fallback courtyard while image loads
+      this.drawArenaFloor(engine);
+    }
+
+    // Subtle drifting golden-hour sunbeams piercing diagonally from upper-right canopy
+    ctx.save();
+    const rayPulse = 0.065 + Math.sin(t * 0.9) * 0.015;
+    const beamOffsets = [290, 500, 740];
+    beamOffsets.forEach((bx, idx) => {
+      const grad = ctx.createLinearGradient(bx + 180, -70, bx - 140, 580);
+      grad.addColorStop(0, `rgba(254, 240, 138, ${(rayPulse * (1 + idx * 0.15)).toFixed(3)})`);
+      grad.addColorStop(0.6, `rgba(253, 186, 116, ${(rayPulse * 0.55).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(253, 186, 116, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx + 140, -90);
+      ctx.lineTo(bx + 250, -90);
+      ctx.lineTo(bx - 110, 620);
+      ctx.lineTo(bx - 210, 620);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Animated Cheering Audience Spectators flanking the King on the stone terrace & wing steps
+    this.drawTempleCheeringAudience(engine);
+
+    // Animated King on Royal Throne centered on the stone terrace watching the fight
+    this.drawRoyalKingOnThrone(engine);
+
+    // Floating warm golden dust motes in the sunbeams
+    ctx.save();
+    for (let i = 0; i < 18; i++) {
+      const mx = ((i * 89 + t * (12 + (i % 4) * 4)) % 1340) - 30;
+      const my = 140 + ((i * 53 + Math.sin(t * 1.1 + i) * 26) % 390);
+      const r = 1.4 + (i % 3) * 0.65;
+      const a = 0.25 + 0.22 * Math.sin(t * 2.1 + i * 1.4);
+      ctx.fillStyle = `rgba(254, 240, 138, ${a.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawTempleCheeringAudience(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+    const cheerBoost =
+      engine.crowdCheerTimer > 0 || engine.ultCutin?.active || engine.phase === 'ko_slowmo';
+    const lookDir = engine.camX >= 640 ? 1 : -1;
+
+    const spectators: {
+      x: number;
+      y: number;
+      cloak: string;
+      trim: string;
+      skin: string;
+      hair: string;
+      hasBanner?: boolean;
+      hasHat?: boolean;
+    }[] = [
+      // Left wing step watcher
+      { x: 348, y: 518, cloak: '#7f1d1d', trim: '#fbbf24', skin: '#d6a37a', hair: '#1c1917', hasHat: true },
+      // Left terrace audience
+      { x: 432, y: 486, cloak: '#14532d', trim: '#fde047', skin: '#c68b63', hair: '#292524' },
+      { x: 468, y: 484, cloak: '#991b1b', trim: '#fcd34d', skin: '#e0b088', hair: '#1c1917', hasBanner: true },
+      { x: 506, y: 486, cloak: '#78350f', trim: '#fbbf24', skin: '#b97c52', hair: '#0f172a', hasHat: true },
+      { x: 544, y: 485, cloak: '#1e3a8a', trim: '#fde047', skin: '#d8a47c', hair: '#27272a' },
+      // Right terrace audience
+      { x: 736, y: 485, cloak: '#9a3412', trim: '#fde047', skin: '#c88c62', hair: '#1c1917' },
+      { x: 774, y: 486, cloak: '#166534', trim: '#fbbf24', skin: '#e2b58e', hair: '#292524', hasHat: true },
+      { x: 812, y: 484, cloak: '#881337', trim: '#fcd34d', skin: '#d1986e', hair: '#09090b', hasBanner: true },
+      { x: 848, y: 486, cloak: '#3f3f46', trim: '#f59e0b', skin: '#be8359', hair: '#18181b' },
+      // Right wing step watcher
+      { x: 932, y: 518, cloak: '#7f1d1d', trim: '#fbbf24', skin: '#d8a67e', hair: '#1c1917', hasHat: true },
+    ];
+
+    spectators.forEach((s, idx) => {
+      const speed = cheerBoost ? 11.5 : 4.1 + (idx % 3) * 0.55;
+      const amp = cheerBoost ? 9.5 : 2.6;
+      const bounce = Math.abs(Math.sin(t * speed + idx * 1.17)) * amp;
+      const wave = Math.sin(t * (cheerBoost ? 14 : 4.8) + idx * 1.6);
+      const px = s.x;
+      const py = s.y - bounce;
+
+      ctx.save();
+
+      // Ground contact shadow on stone terrace
+      ctx.fillStyle = 'rgba(18, 10, 8, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y + 3, 14, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fluttering cheering banner held by key spectators
+      if (s.hasBanner) {
+        const poleX = px + (s.x < 640 ? -15 : 15);
+        const flagDir = s.x < 640 ? -1 : 1;
+        const flagTip = poleX + flagDir * (22 + wave * 4);
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(poleX, py - 10);
+        ctx.lineTo(poleX, py - 76 - wave * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#b91c1c';
+        ctx.beginPath();
+        ctx.moveTo(poleX, py - 74 - wave * 2);
+        ctx.quadraticCurveTo(poleX + flagDir * 14, py - 68, flagTip, py - 58);
+        ctx.lineTo(poleX, py - 48 - wave * 2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // Cloak / Robe body
+      ctx.fillStyle = s.cloak;
+      ctx.strokeStyle = '#18100c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px - 13, py + 2);
+      ctx.lineTo(px - 10, py - 30);
+      ctx.lineTo(px + 10, py - 30);
+      ctx.lineTo(px + 13, py + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Waist sash trim
+      ctx.fillStyle = s.trim;
+      ctx.fillRect(px - 10, py - 16, 20, 4);
+
+      // Cheering Arms (always lively cheering wave, boosted high during action!)
+      const leftUp = cheerBoost || idx % 2 === 0 || wave > 0.35;
+      const rightUp = cheerBoost || idx % 2 === 1 || wave < -0.35;
+      ctx.strokeStyle = s.cloak;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(px - 9, py - 26);
+      ctx.lineTo(px - 16, leftUp ? py - 46 - wave * 5 : py - 18);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(px + 9, py - 26);
+      ctx.lineTo(px + 16, rightUp ? py - 46 + wave * 5 : py - 18);
+      ctx.stroke();
+
+      // Hands
+      ctx.fillStyle = s.skin;
+      ctx.beginPath();
+      ctx.arc(px - 16, leftUp ? py - 46 - wave * 5 : py - 18, 3, 0, Math.PI * 2);
+      ctx.arc(px + 16, rightUp ? py - 46 + wave * 5 : py - 18, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Head + subtle facing toward fighters
+      ctx.fillStyle = s.skin;
+      ctx.strokeStyle = '#18100c';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(px + lookDir * 1, py - 39, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hair or Woven Temple Hat
+      if (s.hasHat) {
+        ctx.fillStyle = '#a16207';
+        ctx.beginPath();
+        ctx.moveTo(px - 14, py - 43);
+        ctx.lineTo(px + lookDir * 1, py - 54);
+        ctx.lineTo(px + 14, py - 43);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = s.hair;
+        ctx.beginPath();
+        ctx.arc(px + lookDir * 1, py - 42, 8.2, Math.PI, Math.PI * 2);
+        ctx.fill();
+        // Cheer headband
+        ctx.fillStyle = s.trim;
+        ctx.fillRect(px - 7, py - 44, 15, 2.5);
+      }
+
+      ctx.restore();
+    });
+  }
+
+  private drawRoyalKingOnThrone(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+    const cx = 640;
+    const baseY = 486;
+    const excited =
+      engine.crowdCheerTimer > 0 ||
+      Boolean(engine.ultCutin?.active) ||
+      engine.phase === 'ko_slowmo' ||
+      engine.phase === 'round_end';
+
+    const breath = Math.sin(t * 2.2) * 1.4;
+    const cheerBounce = excited ? Math.abs(Math.sin(t * 10)) * 4.5 : 0;
+    const gazeShift = Math.max(-3, Math.min(3, (engine.camX - 640) * 0.015));
+
+    ctx.save();
+
+    // Royal Crimson Carpet Runner cascading down the terrace step
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.moveTo(cx - 32, baseY - 12);
+    ctx.lineTo(cx + 32, baseY - 12);
+    ctx.lineTo(cx + 42, baseY + 34);
+    ctx.lineTo(cx - 42, baseY + 34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Throne Base Shadow
+    ctx.fillStyle = 'rgba(15, 8, 6, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY + 2, 42, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ornate Stone & Gold Throne Backrest
+    const backGrad = ctx.createLinearGradient(cx, baseY - 110, cx, baseY - 10);
+    backGrad.addColorStop(0, '#44352a');
+    backGrad.addColorStop(1, '#261d17');
+    ctx.fillStyle = backGrad;
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(cx - 34, baseY - 104, 68, 92, [28, 28, 4, 4]);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner Crimson Velvet Throne Cushion
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.roundRect(cx - 26, baseY - 94, 52, 74, [20, 20, 4, 4]);
+    ctx.fill();
+
+    // Royal Gold Finials flanking Throne Crest
+    [cx - 32, cx, cx + 32].forEach((fx, idx) => {
+      const fy = idx === 1 ? baseY - 111 : baseY - 101;
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(fx, fy, idx === 1 ? 7 : 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    });
+
+    // Seated King Torso & Royal Crimson Mantle
+    const ky = baseY - 16 - cheerBounce;
+    ctx.fillStyle = '#b91c1c';
+    ctx.strokeStyle = '#18100c';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 26, ky + 14);
+    ctx.quadraticCurveTo(cx - 22, ky - 30 + breath, cx - 14, ky - 34 + breath);
+    ctx.lineTo(cx + 14, ky - 34 + breath);
+    ctx.quadraticCurveTo(cx + 22, ky - 30 + breath, cx + 26, ky + 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Gold Breastplate Trim & Royal Belt
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(cx - 12, ky - 22 + breath, 24, 16);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(cx - 16, ky - 6 + breath, 32, 5);
+
+    // White Ermine Fur Collar
+    ctx.fillStyle = '#fef3c7';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(cx - 19, ky - 36 + breath, 38, 12, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1c1917';
+    [-11, -3, 5, 12].forEach((sx) => {
+      ctx.fillRect(cx + sx, ky - 32 + breath, 2, 3);
+    });
+
+    // King's Legs / Robe Draped Over Seat
+    ctx.fillStyle = '#7f1d1d';
+    ctx.fillRect(cx - 18, baseY - 22, 36, 20);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(cx - 18, baseY - 5, 36, 4);
+
+    // Throne Gold Armrests
+    ctx.fillStyle = '#d97706';
+    ctx.strokeStyle = '#18100c';
+    ctx.lineWidth = 2;
+    ctx.fillRect(cx - 36, baseY - 32, 14, 30);
+    ctx.strokeRect(cx - 36, baseY - 32, 14, 30);
+    ctx.fillRect(cx + 22, baseY - 32, 14, 30);
+    ctx.strokeRect(cx + 22, baseY - 32, 14, 30);
+
+    // King's Left Hand resting on armrest (raises slightly when cheering!)
+    ctx.fillStyle = '#e2b48c';
+    ctx.beginPath();
+    ctx.arc(cx - 27, excited ? ky - 38 : baseY - 33, 5, 0, Math.PI * 2);
+    ctx.fill();
+    if (excited) {
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 17, ky - 28);
+      ctx.lineTo(cx - 27, ky - 38);
+      ctx.stroke();
+    }
+
+    // King's Right Arm Holding the Golden Royal Scepter (lifts up excitedly during big fights!)
+    const scepterRaise = excited ? -22 - Math.sin(t * 14) * 5 : Math.sin(t * 2.2) * 2;
+    const handX = cx + 27;
+    const handY = baseY - 34 + scepterRaise;
+
+    ctx.strokeStyle = '#b91c1c';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx + 16, ky - 28 + breath);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+
+    // Golden Scepter Staff & Glowing Ruby Orb
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(handX + 2, handY + 20);
+    ctx.lineTo(handX + 4, handY - 38);
+    ctx.stroke();
+
+    if (excited) {
+      const orbGlow = ctx.createRadialGradient(handX + 4, handY - 41, 2, handX + 4, handY - 41, 22);
+      orbGlow.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+      orbGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = orbGlow;
+      ctx.beginPath();
+      ctx.arc(handX + 4, handY - 41, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(handX + 4, handY - 41, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(handX + 4, handY - 41, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e2b48c';
+    ctx.beginPath();
+    ctx.arc(handX, handY, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // King's Head, Beard & Gaze Tracking Fighters
+    const headX = cx + gazeShift * 0.5;
+    const headY = ky - 47 + breath;
+    ctx.fillStyle = '#e2b48c';
+    ctx.strokeStyle = '#18100c';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(headX, headY, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Royal Silver-White Beard & Mustache
+    ctx.fillStyle = '#f5f5f4';
+    ctx.beginPath();
+    ctx.moveTo(headX - 10, headY + 2);
+    ctx.quadraticCurveTo(headX, headY + 18, headX + 10, headY + 2);
+    ctx.lineTo(headX + 6, headY + 8);
+    ctx.lineTo(headX - 6, headY + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Eyes tracking camX
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(headX - 5 + gazeShift * 0.6, headY - 2, 2.5, 2.5);
+    ctx.fillRect(headX + 2.5 + gazeShift * 0.6, headY - 2, 2.5, 2.5);
+
+    // Ornate 5-Point Golden Crown with Crimson Ruby Jewel
+    ctx.fillStyle = '#fde047';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(headX - 12, headY - 8);
+    ctx.lineTo(headX - 14, headY - 22);
+    ctx.lineTo(headX - 6, headY - 14);
+    ctx.lineTo(headX, headY - 26);
+    ctx.lineTo(headX + 6, headY - 14);
+    ctx.lineTo(headX + 14, headY - 22);
+    ctx.lineTo(headX + 12, headY - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(headX, headY - 12, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 

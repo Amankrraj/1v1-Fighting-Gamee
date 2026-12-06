@@ -2,6 +2,7 @@ import { FighterAI, emptyInput } from './ai';
 import { audio } from './audio';
 import { CHARACTERS, CHARACTER_LIST, getMoveData } from './characters';
 import {
+  ArenaStageId,
   CharacterId,
   Difficulty,
   FighterAction,
@@ -33,6 +34,7 @@ export class FightingEngine {
 
   public mode: GameMode = 'arcade';
   public difficulty: Difficulty = 'fighter';
+  public stageId: ArenaStageId = 'temple';
   public arcadeQueue: CharacterId[] = [];
   public arcadeStage = 1;
   public arcadeTotalStages = 4;

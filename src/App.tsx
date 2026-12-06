@@ -26,6 +26,7 @@ import { GameRenderer } from './game/renderer';
 import { loadHighScores } from './game/storage';
 import { useViewport } from './game/useViewport';
 import {
+  ArenaStageId,
   CharacterId,
   Difficulty,
   GameMode,
@@ -33,6 +34,18 @@ import {
   InputState,
   MatchHudSnapshot,
 } from './game/types';
+
+const STAGE_PREF_KEY = 'sunset_knuckle_stage_v1';
+
+function loadStageId(): ArenaStageId {
+  try {
+    const saved = localStorage.getItem(STAGE_PREF_KEY);
+    if (saved === 'dojo' || saved === 'temple') return saved;
+  } catch {
+    // ignore
+  }
+  return 'temple';
+}
 
 type ScreenState = 'title' | 'playing';
 
@@ -45,6 +58,7 @@ export function App() {
   const [p2Char, setP2Char] = useState<CharacterId>('kira');
   const [mode, setMode] = useState<GameMode>('arcade');
   const [difficulty, setDifficulty] = useState<Difficulty>('fighter');
+  const [stageId, setStageId] = useState<ArenaStageId>(() => loadStageId());
   const [muted, setMuted] = useState(false);
   const [musicOn, setMusicOn] = useState<boolean>(() => audio.isMusicEnabled());
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(() => audio.isUnlocked());
@@ -114,6 +128,15 @@ export function App() {
   useEffect(() => {
     syncWebsiteFavicon(logoSettings);
   }, [logoSettings]);
+
+  useEffect(() => {
+    engineRef.current.stageId = stageId;
+    try {
+      localStorage.setItem(STAGE_PREF_KEY, stageId);
+    } catch {
+      // ignore
+    }
+  }, [stageId]);
 
   // Switch between Lobby BGM and In-Game Battle BGM
   useEffect(() => {
@@ -448,6 +471,7 @@ export function App() {
           p2Char={p2Char}
           mode={mode}
           difficulty={difficulty}
+          stageId={stageId}
           highScores={highScores}
           muted={muted}
           musicOn={musicOn}
@@ -461,6 +485,7 @@ export function App() {
           onSelectP2={setP2Char}
           onSelectMode={setMode}
           onSelectDifficulty={setDifficulty}
+          onSelectStage={setStageId}
           onToggleMute={handleToggleMute}
           onToggleMusic={handleToggleMusic}
           onUnlockAudio={() => audio.unlock()}

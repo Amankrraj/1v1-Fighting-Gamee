@@ -783,46 +783,28 @@ export class GameRenderer {
     ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
 
     if (this.altarBgLoaded && this.altarBgImage) {
-      // 16:9 Jungle Ziggurat Sun-Altar painting aligned so the flat altar platform sits cleanly under GROUND_Y=592
-      ctx.drawImage(this.altarBgImage, -120, -50, 1520, 855);
+      // Razor-sharp 16:9 Jungle Ziggurat Sun-Altar painting aligned so the BIG Sun-Altar sits under GROUND_Y=592
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.altarBgImage, -120, -64, 1520, 855);
     } else {
       this.drawArenaFloor(engine);
     }
 
-    // 1. Live Flowing Waterfalls across Left Cliff, Mid-Left Shrines & Upper-Right Terraces
+    // 1. Crisp Flowing Waterfalls across Left Cliff, Mid-Left Shrines & Upper-Right Stepped Ramp (zero blurry fog)
     this.drawAltarWaterfalls(engine);
 
-    // 2. Drifting Golden Sunbeams piercing across the Banyan Pyramid Sanctuary & Sun-Altar
-    ctx.save();
-    const rayPulse = 0.055 + Math.sin(t * 0.9) * 0.015 + engine.stagePulse * 0.055;
-    [430, 640, 850].forEach((bx, idx) => {
-      const sway = Math.sin(t * 0.5 + idx * 1.1) * 12;
-      const grad = ctx.createLinearGradient(bx + 180 + sway, -50, bx - 150 + sway, 600);
-      grad.addColorStop(0, `rgba(254, 249, 195, ${(rayPulse * 1.2).toFixed(3)})`);
-      grad.addColorStop(0.55, `rgba(253, 224, 71, ${(rayPulse * 0.45).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(bx + 140 + sway, -70);
-      ctx.lineTo(bx + 245 + sway, -70);
-      ctx.lineTo(bx - 125 + sway, 620);
-      ctx.lineTo(bx - 215 + sway, 620);
-      ctx.closePath();
-      ctx.fill();
-    });
-    ctx.restore();
-
-    // 3. Reactive Golden Sanctuary Shrine, Sun-Calendar Medallion & Carved Obelisk Runes
+    // 2. Reactive BIG Sun-Calendar Altar Medallion, 4 Corner Obelisks & Banyan Sanctuary Portal
     this.drawReactiveAltarEffects(engine);
 
-    // 4. Floating Golden-Emerald Jungle Spores & Sunbeam Motes
+    // 3. Crisp tiny golden sun-spores (zero hazy blur)
     ctx.save();
-    for (let i = 0; i < 24; i++) {
-      const mx = ((i * 83 + t * (11 + (i % 4) * 3.2)) % 1360) - 40;
-      const my = 90 + ((i * 57 + Math.sin(t * 1.15 + i) * 24) % 480);
-      const r = 1.2 + (i % 3) * 0.55;
-      const a = 0.22 + 0.2 * Math.sin(t * 2.2 + i * 1.3) + engine.stagePulse * 0.18;
-      ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.85, a).toFixed(2)})`;
+    for (let i = 0; i < 18; i++) {
+      const mx = ((i * 89 + t * (12 + (i % 4) * 3)) % 1340) - 30;
+      const my = 95 + ((i * 59 + Math.sin(t * 1.2 + i) * 20) % 455);
+      const r = 1.1 + (i % 2) * 0.6;
+      const a = 0.28 + 0.28 * Math.sin(t * 2.5 + i * 1.3) + engine.stagePulse * 0.22;
+      ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.9, a).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
       ctx.fill();
@@ -839,40 +821,38 @@ export class GameRenderer {
     speed: number,
     surge: number,
     t: number,
-    seed: number
+    seed: number,
+    angleRad = 0
   ): void {
     const ctx = this.ctx;
     ctx.save();
+    ctx.translate(x + w * 0.5, y + h * 0.5);
+    if (angleRad !== 0) ctx.rotate(angleRad);
+
+    const hw = w * 0.5;
+    const hh = h * 0.5;
     ctx.beginPath();
-    ctx.rect(x, y, w, h);
+    ctx.rect(-hw, -hh, w, h);
     ctx.clip();
 
-    // Subtle cool-aqua water flow wash
-    const wash = ctx.createLinearGradient(x, y, x, y + h);
-    wash.addColorStop(0, 'rgba(56, 189, 248, 0.14)');
-    wash.addColorStop(0.5, 'rgba(125, 211, 252, 0.22)');
-    wash.addColorStop(1, 'rgba(224, 247, 250, 0.08)');
-    ctx.fillStyle = wash;
-    ctx.fillRect(x, y, w, h);
-
-    // Scrolling cascading foam ribbons & aqua currents
+    // Crisp cool-aqua water flow ribbons + sparkling white foam streaks
     for (let i = 0; i < streams; i++) {
-      const baseRx = x + 4 + ((i * (w / Math.max(1, streams)) + Math.sin(i * 1.9 + seed) * 3) % Math.max(4, w - 8));
-      const streamLen = Math.max(22, Math.min(72, h * 0.26 + (i % 3) * 14));
-      const span = h + streamLen + 16;
-      const ry = y - streamLen + ((t * (speed + (i % 4) * 36) + i * 47 + seed * 31) % span);
-      const rx = baseRx + Math.sin(t * 6.5 + ry * 0.035 + i) * 1.8;
-      const sw = Math.max(1.6, Math.min(4.2, w / 22 + (i % 3) * 0.9));
+      const baseRx = -hw + 4 + ((i * (w / Math.max(1, streams)) + Math.sin(i * 1.9 + seed) * 2.5) % Math.max(4, w - 8));
+      const streamLen = Math.max(18, Math.min(68, h * 0.25 + (i % 3) * 12));
+      const span = h + streamLen + 14;
+      const ry = -hh - streamLen + ((t * (speed + (i % 4) * 38) + i * 43 + seed * 31) % span);
+      const rx = baseRx + Math.sin(t * 7 + ry * 0.04 + i) * 1.4;
+      const sw = Math.max(1.6, Math.min(3.8, w / 24 + (i % 3) * 0.85));
 
       const sGrad = ctx.createLinearGradient(rx, ry, rx, ry + streamLen);
       sGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
       sGrad.addColorStop(
         0.4,
         i % 3 === 0
-          ? `rgba(125, 211, 252, ${(0.42 + surge * 0.2).toFixed(2)})`
-          : `rgba(255, 255, 255, ${(0.6 + surge * 0.22).toFixed(2)})`
+          ? `rgba(125, 211, 252, ${(0.48 + surge * 0.22).toFixed(2)})`
+          : `rgba(255, 255, 255, ${(0.68 + surge * 0.22).toFixed(2)})`
       );
-      sGrad.addColorStop(0.8, `rgba(240, 253, 255, ${(0.42 + surge * 0.18).toFixed(2)})`);
+      sGrad.addColorStop(0.8, `rgba(240, 253, 255, ${(0.48 + surge * 0.18).toFixed(2)})`);
       sGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
       ctx.fillStyle = sGrad;
       ctx.beginPath();
@@ -880,13 +860,14 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Bubbling top crest foam
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.32 + 0.1 * Math.sin(t * 6.5 + seed)).toFixed(2)})`;
-    const crestCount = Math.max(2, Math.floor(w / 22));
-    for (let k = 0; k < crestCount; k++) {
-      const fx = x + 8 + k * (w / crestCount) + Math.sin(t * 5 + k) * 4;
+    // Crisp sparkling splash droplets at bottom lip (no blurry fog!)
+    const dropCount = Math.max(3, Math.floor(w / 18));
+    for (let k = 0; k < dropCount; k++) {
+      const dx = -hw + 6 + k * (w / dropCount) + Math.sin(t * 6 + k) * 4;
+      const dy = hh - 6 - Math.abs(Math.sin(t * 8 + k * 1.7)) * (6 + surge * 6);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
       ctx.beginPath();
-      ctx.ellipse(fx, y + 4, Math.min(12, w * 0.22), 3, 0, 0, Math.PI * 2);
+      ctx.arc(dx, dy, 1.8 + surge * 0.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -896,47 +877,29 @@ export class GameRenderer {
   private drawAltarWaterfalls(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
-    const surge = Math.min(1, engine.stagePulse * 0.8 + (engine.screenShake > 2 ? 0.4 : 0));
-    const mainSpeed = 290 + surge * 150;
+    const surge = Math.min(1, engine.stagePulse * 0.85 + (engine.screenShake > 2 ? 0.4 : 0));
+    const mainSpeed = 300 + surge * 165;
 
     ctx.save();
 
-    // 1. Far-Left Tall Cliff Waterfall behind the suspension bridge (x = -2..112, y = -24..680)
-    this.drawWaterfallCascade(-2, -24, 114, 704, 20, mainSpeed, surge, t, 1);
+    // 1. Far-Left Sheer Cliff Waterfall behind the rope suspension bridge
+    this.drawWaterfallCascade(2, 81, 114, 556, 22, mainSpeed, surge, t, 1);
 
-    // 2. Slim upper-left mountain ribbon stream (x = 148..188, y = 138..326)
-    this.drawWaterfallCascade(148, 138, 40, 188, 6, mainSpeed * 0.8, surge, t, 2);
+    // 2. Mid-Left Two Stepped Pyramid Shrine Waterfalls
+    this.drawWaterfallCascade(396, 320, 42, 68, 7, mainSpeed * 0.78, surge, t, 2);
+    this.drawWaterfallCascade(365, 372, 135, 95, 13, mainSpeed * 0.84, surge, t, 3);
 
-    // 3. Mid-left stepped shrine cliff cascades (under both background temple shrines)
-    this.drawWaterfallCascade(244, 318, 58, 226, 8, mainSpeed * 0.85, surge, t, 3);
-    this.drawWaterfallCascade(472, 326, 62, 170, 8, mainSpeed * 0.82, surge, t, 4);
-
-    // 4. Upper-Right Temple Waterfall Left & Right of Upper Obelisk Stairs
-    this.drawWaterfallCascade(1036, 215, 118, 180, 14, mainSpeed * 0.92, surge, t, 5);
-    this.drawWaterfallCascade(1250, 190, 120, 188, 14, mainSpeed * 0.95, surge, t, 6);
-
-    // Billowing rising mist plumes in the left waterfall gorge & right waterfall gorge
-    const mistZones = [
-      { x: 52, y: 585, r: 68 },
-      { x: 112, y: 615, r: 58 },
-      { x: 274, y: 515, r: 44 },
-      { x: 502, y: 472, r: 40 },
-      { x: 1096, y: 378, r: 46 },
-      { x: 1304, y: 362, r: 48 },
-    ];
-    mistZones.forEach((mz, idx) => {
-      const mx = mz.x + Math.sin(t * 1.4 + idx * 1.3) * 10;
-      const my = mz.y + Math.cos(t * 1.8 + idx) * 6 - surge * 8;
-      const mr = mz.r + surge * 16;
-      const mGrad = ctx.createRadialGradient(mx, my, 4, mx, my, mr);
-      mGrad.addColorStop(0, `rgba(240, 253, 255, ${(0.3 + surge * 0.18).toFixed(2)})`);
-      mGrad.addColorStop(0.6, 'rgba(186, 230, 253, 0.12)');
-      mGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
-      ctx.fillStyle = mGrad;
-      ctx.beginPath();
-      ctx.arc(mx, my, mr, 0, Math.PI * 2);
-      ctx.fill();
-    });
+    // 3. Upper-Right Diagonal Stepped Temple Waterfall (follows the ~34 deg diagonal ramp cleanly!)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(1238, 60);
+    ctx.lineTo(1365, 86);
+    ctx.lineTo(1165, 420);
+    ctx.lineTo(975, 392);
+    ctx.closePath();
+    ctx.clip();
+    this.drawWaterfallCascade(1025, 58, 220, 405, 26, mainSpeed * 0.96, surge, t, 4, 0.56);
+    ctx.restore();
 
     ctx.restore();
   }
@@ -944,113 +907,130 @@ export class GameRenderer {
   private drawReactiveAltarEffects(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
-    // Matches center of carved Sun-Calendar Medallion in (-120, -50, 1520, 855) layout
-    const cx = 822;
-    const cy = 561;
+    // Matches BIG centered Sun-Calendar Medallion in (-120, -64, 1520, 855) layout
+    const cx = 640;
+    const cy = 556;
     const pulse = engine.stagePulse;
     const maxMeter = Math.max(engine.fighters[0].meter, engine.fighters[1].meter);
     const ultReady = maxMeter >= 100;
     const glowColor = pulse > 0.05 ? engine.stagePulseColor : ultReady ? '#fde047' : '#f59e0b';
-    const baseGlowAlpha = 0.15 + Math.sin(t * 2.4) * 0.04 + (ultReady ? 0.15 : 0) + pulse * 0.42;
+    const baseGlowAlpha = 0.22 + Math.sin(t * 2.5) * 0.05 + (ultReady ? 0.18 : 0) + pulse * 0.45;
 
     ctx.save();
 
-    // 1. Living Sun-Calendar Medallion Aura embedded on the Altar Floor
-    const sunGrad = ctx.createRadialGradient(cx, cy, 10, cx, cy, 240);
-    sunGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.65, baseGlowAlpha).toFixed(2)})`);
+    // 1. BIG Reactive Golden Sun-Calendar Medallion on Foreground Altar Platform
+    const sunGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 315);
+    sunGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.7, baseGlowAlpha).toFixed(2)})`);
     sunGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(baseGlowAlpha * 0.45).toFixed(2)})`);
     sunGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.scale(1, 0.24);
+    ctx.scale(1, 0.265);
     ctx.fillStyle = sunGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 240, 0, Math.PI * 2);
+    ctx.arc(0, 0, 315, 0, Math.PI * 2);
     ctx.fill();
 
-    // Glowing Sun-Dial Concentric Carved Rings
+    // Crisp Glowing Outer & Inner Sun-Calendar Engraved Rings
     ctx.strokeStyle = glowColor;
-    ctx.globalAlpha = Math.min(0.85, 0.22 + pulse * 0.65 + (ultReady ? 0.22 : 0));
-    ctx.lineWidth = 3.5 + pulse * 4.5;
+    ctx.globalAlpha = Math.min(0.95, 0.3 + pulse * 0.65 + (ultReady ? 0.24 : 0));
+    ctx.lineWidth = 4.5 + pulse * 6;
     ctx.beginPath();
-    ctx.arc(0, 0, 212, 0, Math.PI * 2);
+    ctx.arc(0, 0, 294, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.lineWidth = 2 + pulse * 3;
+    ctx.lineWidth = 2.8 + pulse * 4;
     ctx.beginPath();
-    ctx.arc(0, 0, 132, 0, Math.PI * 2);
+    ctx.arc(0, 0, 206, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Orbiting Sun-Dial Altar Glyphs
+    ctx.lineWidth = 2.2 + pulse * 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 118, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 16 Radial Sunbeam Spokes igniting inside the Altar Disc during hits & high meter!
+    if (pulse > 0.04 || ultReady) {
+      ctx.strokeStyle = '#fef08a';
+      ctx.globalAlpha = Math.min(0.75, pulse * 0.65 + (ultReady ? 0.16 : 0));
+      ctx.lineWidth = 3 + pulse * 4;
+      for (let s = 0; s < 16; s++) {
+        const a = (s / 16) * Math.PI * 2 + t * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 124, Math.sin(a) * 124);
+        ctx.lineTo(Math.cos(a) * 288, Math.sin(a) * 288);
+        ctx.stroke();
+      }
+    }
+
+    // 12 Orbiting Golden Sun-Altar Glyph Jewels around the BIG Medallion Ring
     for (let g = 0; g < 12; g++) {
-      const ang = (g / 12) * Math.PI * 2 + t * (0.2 + pulse * 0.85);
-      const gx = Math.cos(ang) * 172;
-      const gy = Math.sin(ang) * 172;
+      const ang = (g / 12) * Math.PI * 2 + t * (0.24 + pulse * 0.9);
+      const gx = Math.cos(ang) * 252;
+      const gy = Math.sin(ang) * 252;
       ctx.fillStyle = g % 2 === 0 ? '#fef08a' : glowColor;
+      ctx.globalAlpha = Math.min(0.95, 0.45 + pulse * 0.5);
       ctx.beginPath();
-      ctx.arc(gx, gy, 4.5 + pulse * 4.5, 0, Math.PI * 2);
+      ctx.arc(gx, gy, 5.5 + pulse * 6, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Expanding Reactive Shockwave Ring across Altar when hits/specials/ultimates land
+    // Expanding Reactive Shockwave Ring across the Altar whenever punches/kicks/ultimates land!
     if (pulse > 0.03) {
-      const waveR = 45 + (1 - pulse) * 260;
+      const waveR = 55 + (1 - pulse) * 345;
       ctx.strokeStyle = engine.stagePulseColor;
-      ctx.globalAlpha = Math.min(0.9, pulse * 0.95);
-      ctx.lineWidth = 7 * pulse + 2;
+      ctx.globalAlpha = Math.min(0.95, pulse);
+      ctx.lineWidth = 9 * pulse + 2.5;
       ctx.beginPath();
       ctx.arc(0, 0, waveR, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
 
-    // 2. Reactive Glowing Sanctuary Portal on Top of the Banyan-Root Pyramid (x = 804, y = 215)
+    // 2. Reactive Glowing Sanctuary Portal on Top of the Banyan-Root Pyramid (x = 835, y = 141)
     const shrinePulse = 0.28 + 0.1 * Math.sin(t * 3.1) + pulse * 0.55;
-    const shrineGrad = ctx.createRadialGradient(804, 215, 4, 804, 215, 58 + pulse * 36);
-    shrineGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.85, shrinePulse).toFixed(2)})`);
+    const shrineGrad = ctx.createRadialGradient(835, 141, 4, 835, 141, 54 + pulse * 36);
+    shrineGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.9, shrinePulse).toFixed(2)})`);
     shrineGrad.addColorStop(0.5, `rgba(249, 115, 22, ${(shrinePulse * 0.45).toFixed(2)})`);
     shrineGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
     ctx.fillStyle = shrineGrad;
     ctx.beginPath();
-    ctx.arc(804, 215, 58 + pulse * 36, 0, Math.PI * 2);
+    ctx.arc(835, 141, 54 + pulse * 36, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Reactive Fighter Footstep / Aura Connection to Altar Stones
+    // 3. Reactive Fighter Aura Rings & Altar Connection beneath Fighters' Feet
     for (const f of engine.fighters) {
       if (f.y > -45) {
-        const footAlpha = 0.16 + pulse * 0.35 + (f.meter >= 100 ? 0.2 : 0);
-        const fGrad = ctx.createRadialGradient(f.x, GROUND_Y + 6, 4, f.x, GROUND_Y + 6, 68);
-        fGrad.addColorStop(0, `rgba(253, 224, 71, ${footAlpha.toFixed(2)})`);
-        fGrad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-        ctx.fillStyle = fGrad;
+        const ringColor = f.slot === 0 ? '#fbbf24' : '#38bdf8';
+        const footAlpha = 0.24 + pulse * 0.42 + (f.meter >= 100 ? 0.25 : 0);
+        ctx.save();
+        ctx.strokeStyle = ringColor;
+        ctx.globalAlpha = Math.min(0.85, footAlpha);
+        ctx.lineWidth = 2.5 + pulse * 2.5;
         ctx.beginPath();
-        ctx.ellipse(f.x, GROUND_Y + 6, 68, 20, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.ellipse(f.x, GROUND_Y + 6, 56 + pulse * 14, 15 + pulse * 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
       }
     }
 
-    // 4. Reactive Carved Altar Obelisks (x = 614, 1093) & Upper-Right Cliff Obelisks (x = 1175, 1245)
-    const obeliskAlpha = Math.min(0.95, 0.2 + pulse * 0.75 + (ultReady ? 0.25 : 0));
+    // 4. All 4 Altar Corner Obelisk Pillars + Upper-Right Twin Obelisks lighting up with combat energy
+    const obeliskAlpha = Math.min(0.95, 0.24 + pulse * 0.72 + (ultReady ? 0.25 : 0));
     [
-      { x: 614, yTop: 375, yBot: 505, w: 10 },
-      { x: 1093, yTop: 375, yBot: 505, w: 10 },
-      { x: 1176, yTop: 118, yBot: 205, w: 6 },
-      { x: 1248, yTop: 118, yBot: 205, w: 6 },
+      { x: 40, yTop: 225, yBot: 525, w: 12 },
+      { x: 298, yTop: 235, yBot: 445, w: 9 },
+      { x: 990, yTop: 235, yBot: 445, w: 9 },
+      { x: 1240, yTop: 225, yBot: 515, w: 12 },
+      { x: 1120, yTop: 85, yBot: 175, w: 6 },
+      { x: 1280, yTop: 48, yBot: 138, w: 6 },
     ].forEach((ob) => {
-      const oGrad = ctx.createLinearGradient(ob.x, ob.yTop, ob.x, ob.yBot);
-      oGrad.addColorStop(0, 'rgba(254, 240, 138, 0)');
-      oGrad.addColorStop(0.5, `rgba(253, 224, 71, ${(obeliskAlpha * 0.5).toFixed(2)})`);
-      oGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = oGrad;
-      ctx.fillRect(ob.x - ob.w, ob.yTop, ob.w * 2, ob.yBot - ob.yTop);
-
-      for (let r = 0; r < 3; r++) {
-        const ry = ob.yTop + 20 + r * ((ob.yBot - ob.yTop - 36) / 3);
+      for (let r = 0; r < 4; r++) {
+        const ry = ob.yTop + 18 + r * ((ob.yBot - ob.yTop - 32) / 4);
         const flicker = 0.65 + 0.35 * Math.sin(t * 4.5 + r + ob.x);
         ctx.fillStyle = glowColor;
         ctx.globalAlpha = obeliskAlpha * flicker;
         ctx.beginPath();
-        ctx.roundRect(ob.x - ob.w * 0.45, ry, ob.w * 0.9, 12, 2);
+        ctx.roundRect(ob.x - ob.w * 0.45, ry, ob.w * 0.9, 13, 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;

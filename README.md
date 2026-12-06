@@ -1,2 +1,2 @@
 # 1v1-Fighting-Gamee
-😊Trial- https://01a24780-774d-71f6-98bc-7cd3a0d0dd8f.arena.site/
+😊Trial- https://6b157b83afba1b1bc49f3dd1--sunset-knuckle-aman.netlify.app

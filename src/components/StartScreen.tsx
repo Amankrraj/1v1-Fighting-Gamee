@@ -536,13 +536,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                   }`}
                 >
                   <span className="font-arcade text-base text-amber-300">#{idx + 1}</span>
-                  <FighterAvatar
-                    charId={entry.charId}
-                    size={32}
-                    circle
-                    transparentBg
-                    className="rounded-full border border-amber-300/40 bg-transparent"
-                  />
+                  <FighterAvatar charId={entry.charId} size={32} circle className="rounded-full" />
                   <div className="min-w-0 truncate">
                     <span className="font-arcade tracking-wider">{entry.name}</span>
                     <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-200">
@@ -648,12 +642,11 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                       charId={p1Char}
                       size={compact ? 56 : 84}
                       circle
-                      transparentBg
-                      className={`overflow-hidden rounded-full border-2 border-amber-300/90 bg-transparent drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] ${
+                      className={`overflow-hidden rounded-full border-2 border-amber-300/80 drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] ${
                         compact ? 'h-14 w-14' : 'h-16 w-16 sm:h-24 sm:w-24'
                       }`}
                     />
-                    <span className="absolute -top-2 -left-2 rounded-full bg-amber-400 px-1.5 py-0.5 font-arcade text-[9px] text-black shadow sm:px-2 sm:text-[10px]">
+                    <span className="absolute -top-2 -left-2 rounded-md bg-amber-400 px-1.5 py-0.5 font-arcade text-[9px] text-black shadow sm:px-2 sm:text-[10px]">
                       PLAYER 1
                     </span>
                   </div>
@@ -720,12 +713,11 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                         size={compact ? 56 : 84}
                         flip
                         circle
-                        transparentBg
-                        className={`overflow-hidden rounded-full border-2 border-rose-400/90 bg-transparent drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] ${
+                        className={`overflow-hidden rounded-full border-2 border-rose-400/80 drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)] ${
                           compact ? 'h-14 w-14' : 'h-16 w-16 sm:h-24 sm:w-24'
                         }`}
                       />
-                      <span className="absolute -top-2 -left-2 rounded-full bg-rose-500 px-1.5 py-0.5 font-arcade text-[9px] text-white shadow sm:px-2 sm:text-[10px]">
+                      <span className="absolute -top-2 -left-2 rounded-md bg-rose-500 px-1.5 py-0.5 font-arcade text-[9px] text-white shadow sm:px-2 sm:text-[10px]">
                         {mode === 'versus' ? 'PLAYER 2' : 'CPU RIVAL'}
                       </span>
                     </div>
@@ -806,8 +798,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                           size={compact ? 30 : 42}
                           flip
                           circle
-                          transparentBg
-                          className="overflow-hidden rounded-full border border-white/25 bg-transparent"
+                          className="overflow-hidden rounded-full"
                         />
                         <span className="mt-0.5 font-arcade text-[9px] text-white/90 sm:text-[10px]">
                           {rival.name}
@@ -819,7 +810,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               )}
             </div>
 
-            {/* 5-CHARACTER ROSTER PICKER (All fighters in full circle with unified transparent arena backdrop!) */}
+            {/* 5-CHARACTER ROSTER PICKER (All fighters including Ryuji share character backdrop in full circle!) */}
             <div>
               <div className="mb-1 flex items-center justify-between px-1 text-[10px] font-extrabold tracking-widest text-amber-200/90 uppercase sm:text-[11px]">
                 <span>
@@ -859,42 +850,48 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                       key={char.id}
                       type="button"
                       onClick={() => handleRosterClick(char.id)}
-                      className={`group relative mx-auto flex aspect-square flex-col items-center justify-center rounded-full border-2 bg-transparent transition-all ${
-                        compact ? 'w-14 p-1 sm:w-20' : 'w-full max-w-[68px] p-1 sm:max-w-[110px] sm:p-2'
+                      className={`group relative flex flex-col items-center overflow-hidden rounded-2xl border-2 bg-black/45 transition-all ${
+                        compact ? 'p-1' : 'p-1.5 sm:p-2.5'
                       } ${
                         isP1 && isP2
-                          ? 'scale-[1.06] border-yellow-300 shadow-[0_0_24px_rgba(253,224,71,0.45)]'
+                          ? 'scale-[1.03] border-yellow-300 shadow-[0_0_22px_rgba(253,224,71,0.38)]'
                           : isP1
-                            ? 'scale-[1.06] border-amber-400 shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+                            ? 'scale-[1.03] border-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.4)]'
                             : isP2
-                              ? 'scale-[1.05] border-rose-400 shadow-[0_0_22px_rgba(244,63,94,0.42)]'
-                              : 'border-white/25 hover:scale-[1.03] hover:border-white/60'
+                              ? 'scale-[1.02] border-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.36)]'
+                              : 'border-white/15 hover:border-white/45 hover:bg-white/10'
                       }`}
                     >
                       <FighterAvatar
                         charId={char.id}
                         size={compact ? 44 : 68}
                         circle
-                        transparentBg
                         className={`overflow-hidden rounded-full transition-transform group-hover:scale-105 ${
-                          compact ? 'h-10 w-10 sm:h-12 sm:w-12' : 'h-11 w-11 sm:h-16 sm:w-16'
-                        } ${isSelected ? 'drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]' : 'drop-shadow-[0_3px_8px_rgba(0,0,0,0.75)]'}`}
+                          compact
+                            ? 'h-10 w-10'
+                            : 'h-12 w-12 sm:h-16 sm:w-16'
+                        } ${isSelected ? 'ring-2 ring-amber-300/80 drop-shadow-[0_4px_10px_rgba(0,0,0,0.9)]' : ''}`}
                       />
                       <span
-                        className={`font-arcade leading-none tracking-wide text-white arcade-text-shadow ${
-                          compact ? 'text-[9px]' : 'mt-0.5 text-[9px] sm:text-xs'
+                        className={`mt-1 font-arcade tracking-wide text-white arcade-text-shadow ${
+                          compact ? 'text-[10px]' : 'text-[11px] sm:text-sm'
                         }`}
                       >
                         {char.name}
                       </span>
+                      {!compact && (
+                        <span className="hidden text-[9px] font-bold text-amber-200/80 sm:block">
+                          {char.title}
+                        </span>
+                      )}
 
                       {isP1 && (
-                        <span className="absolute -top-1 left-1 rounded-full bg-amber-400 px-1.5 py-0.5 font-arcade text-[8px] text-black shadow sm:text-[9px]">
+                        <span className="absolute top-1 left-1 rounded bg-amber-400 px-1 py-0.5 font-arcade text-[8px] text-black sm:px-1.5 sm:text-[9px]">
                           P1
                         </span>
                       )}
                       {isP2 && (
-                        <span className="absolute -top-1 right-1 rounded-full bg-rose-500 px-1.5 py-0.5 font-arcade text-[8px] text-white shadow sm:text-[9px]">
+                        <span className="absolute top-1 right-1 rounded bg-rose-500 px-1 py-0.5 font-arcade text-[8px] text-white sm:px-1.5 sm:text-[9px]">
                           {mode === 'versus' ? 'P2' : 'CPU'}
                         </span>
                       )}

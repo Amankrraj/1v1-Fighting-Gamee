@@ -29,12 +29,30 @@ interface FighterPose {
   };
 }
 
+const ALTAR_BIRDS = [
+  { x0: 420, y0: 215, speed: 26, scale: 0.46, flapHz: 5.2, phase: 0.3, dir: 1, palette: 'swift' as const },
+  { x0: 475, y0: 235, speed: 24, scale: 0.42, flapHz: 5.5, phase: 1.7, dir: 1, palette: 'swift' as const },
+  { x0: 685, y0: 195, speed: 28, scale: 0.5, flapHz: 4.9, phase: 2.8, dir: -1, palette: 'dove' as const },
+  { x0: 760, y0: 248, speed: 22, scale: 0.4, flapHz: 5.8, phase: 4.1, dir: -1, palette: 'swift' as const },
+  { x0: 140, y0: 112, speed: 46, scale: 0.85, flapHz: 4.4, phase: 0.9, dir: 1, palette: 'dove' as const },
+  { x0: 215, y0: 138, speed: 44, scale: 0.78, flapHz: 4.6, phase: 2.2, dir: 1, palette: 'dove' as const },
+  { x0: 960, y0: 94, speed: 50, scale: 0.9, flapHz: 4.2, phase: 3.4, dir: -1, palette: 'dove' as const },
+  { x0: 1055, y0: 122, speed: 47, scale: 0.76, flapHz: 4.7, phase: 5.0, dir: -1, palette: 'swift' as const },
+  { x0: 560, y0: 84, speed: 38, scale: 0.7, flapHz: 4.5, phase: 1.4, dir: 1, palette: 'dove' as const },
+] as const;
+
 export class GameRenderer {
   private ctx: CanvasRenderingContext2D;
   private templeBgImage: HTMLImageElement | null = null;
+  private templeCrispCanvas: HTMLCanvasElement | null = null;
   private templeBgLoaded = false;
   private altarBgImage: HTMLImageElement | null = null;
+  private altarCrispCanvas: HTMLCanvasElement | null = null;
   private altarBgLoaded = false;
+
+  // Cached per-stage screen outer gradient to avoid per-frame allocations
+  private cachedOuterGrad: CanvasGradient | null = null;
+  private cachedOuterGradKey = '';
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
@@ -42,6 +60,9 @@ export class GameRenderer {
       const templeImg = new Image();
       templeImg.onload = () => {
         this.templeBgLoaded = true;
+        this.buildCrispBitmap(templeImg, 1.0, 0.18).then((c) => {
+          if (c) this.templeCrispCanvas = c;
+        });
       };
       templeImg.src = '/arena-temple.jpg';
       this.templeBgImage = templeImg;
@@ -49,10 +70,83 @@ export class GameRenderer {
       const altarImg = new Image();
       altarImg.onload = () => {
         this.altarBgLoaded = true;
+        // Crop bottom-right 6.5% corner sparkle cleanly & upscale + sharpen ONCE to crisp 1920x1080!
+        this.buildCrispBitmap(altarImg, 0.935, 0.44).then((c) => {
+          if (c) this.altarCrispCanvas = c;
+        });
       };
       altarImg.src = '/arena-altar.jpg';
       this.altarBgImage = altarImg;
     }
+  }
+
+  private async buildCrispBitmap(
+    img: HTMLImageElement,
+    cropFraction: number,
+    sharpenAmount: number
+  ): Promise<HTMLCanvasElement | null> {
+    if (typeof document === 'undefined' || img.naturalWidth <= 0) return null;
+    try {
+      await img.decode();
+    } catch {
+      // ignore if already decoded
+    }
+
+    const outW = 1920;
+    const outH = 1080;
+    const sw = Math.floor(img.naturalWidth * cropFraction);
+    const sh = Math.floor(img.naturalHeight * cropFraction);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const bctx = canvas.getContext('2d');
+    if (!bctx) return null;
+
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(img, 0, 0, sw, sh, 0, 0, outW, outH);
+
+    // One-time 3x3 edge-preserving Unsharp Mask pass eliminates upscale softness permanently
+    if (sharpenAmount > 0) {
+      try {
+        const imgData = bctx.getImageData(0, 0, outW, outH);
+        const src = imgData.data;
+        const dst = new Uint8ClampedArray(src.length);
+        const rowStride = outW * 4;
+        const a = sharpenAmount;
+
+        // Copy border rows directly
+        dst.set(src.subarray(0, rowStride), 0);
+        dst.set(src.subarray((outH - 1) * rowStride), (outH - 1) * rowStride);
+
+        for (let y = 1; y < outH - 1; y++) {
+          const row = y * rowStride;
+          // Left/right border pixels
+          for (let c = 0; c < 4; c++) {
+            dst[row + c] = src[row + c];
+            dst[row + rowStride - 4 + c] = src[row + rowStride - 4 + c];
+          }
+          for (let x = 1; x < outW - 1; x++) {
+            const i = row + x * 4;
+            for (let c = 0; c < 3; c++) {
+              const center = src[i + c];
+              const neighbors =
+                (src[i - 4 + c] + src[i + 4 + c] + src[i - rowStride + c] + src[i + rowStride + c]) *
+                0.25;
+              dst[i + c] = center + a * (center - neighbors);
+            }
+            dst[i + 3] = 255;
+          }
+        }
+        imgData.data.set(dst);
+        bctx.putImageData(imgData, 0, 0);
+      } catch {
+        // Ignore if tainted canvas in unusual contexts
+      }
+    }
+
+    return canvas;
   }
 
   public render(
@@ -83,25 +177,30 @@ export class GameRenderer {
           : 0;
     const offsetY = (canvasHeight - VIRTUAL_HEIGHT * scale) * 0.5 + touchLift;
 
-    // Seamless sky-to-courtyard backdrop fill so extreme aspect ratios never show black letterbox bars
-    const outerGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-    if (engine.stageId === 'altar') {
-      outerGrad.addColorStop(0, '#1c2b21');
-      outerGrad.addColorStop(0.45, '#465c36');
-      outerGrad.addColorStop(0.76, '#2f291c');
-      outerGrad.addColorStop(1, '#16140f');
-    } else if (engine.stageId === 'temple') {
-      outerGrad.addColorStop(0, '#1e2720');
-      outerGrad.addColorStop(0.45, '#594228');
-      outerGrad.addColorStop(0.74, '#36271c');
-      outerGrad.addColorStop(1, '#1a130e');
-    } else {
-      outerGrad.addColorStop(0, '#1e2b58');
-      outerGrad.addColorStop(0.55, '#5b2b6e');
-      outerGrad.addColorStop(0.7, '#3b2232');
-      outerGrad.addColorStop(1, '#1a0f1c');
+    // Seamless sky-to-courtyard backdrop fill (cached per stage & height to avoid per-frame allocations)
+    const gradKey = `${engine.stageId}:${canvasHeight}`;
+    if (!this.cachedOuterGrad || this.cachedOuterGradKey !== gradKey) {
+      const outerGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
+      if (engine.stageId === 'altar') {
+        outerGrad.addColorStop(0, '#1c2b21');
+        outerGrad.addColorStop(0.45, '#465c36');
+        outerGrad.addColorStop(0.76, '#2f291c');
+        outerGrad.addColorStop(1, '#16140f');
+      } else if (engine.stageId === 'temple') {
+        outerGrad.addColorStop(0, '#1e2720');
+        outerGrad.addColorStop(0.45, '#594228');
+        outerGrad.addColorStop(0.74, '#36271c');
+        outerGrad.addColorStop(1, '#1a130e');
+      } else {
+        outerGrad.addColorStop(0, '#1e2b58');
+        outerGrad.addColorStop(0.55, '#5b2b6e');
+        outerGrad.addColorStop(0.7, '#3b2232');
+        outerGrad.addColorStop(1, '#1a0f1c');
+      }
+      this.cachedOuterGrad = outerGrad;
+      this.cachedOuterGradKey = gradKey;
     }
-    ctx.fillStyle = outerGrad;
+    ctx.fillStyle = this.cachedOuterGrad;
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
     ctx.translate(offsetX, offsetY);
@@ -513,9 +612,12 @@ export class GameRenderer {
     ctx.fillStyle = '#201814';
     ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
 
-    if (this.templeBgLoaded && this.templeBgImage) {
+    const templeSource = this.templeCrispCanvas ?? (this.templeBgLoaded ? this.templeBgImage : null);
+    if (templeSource) {
       // 16:9 digital painting anchored cleanly so foreground cracked courtyard aligns with GROUND_Y=592
-      ctx.drawImage(this.templeBgImage, -160, -90, 1600, 900);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(templeSource, -160, -90, 1600, 900);
     } else {
       // Fallback courtyard while image loads
       this.drawArenaFloor(engine);
@@ -776,73 +878,45 @@ export class GameRenderer {
 
   private drawAltarArenaBackground(engine: FightingEngine): void {
     const ctx = this.ctx;
-    const t = engine.bgTime;
 
-    // Deep sunlit canyon & mossy temple stone outer bleed for full-screen zoom/shake safety
-    ctx.fillStyle = '#18211b';
+    // Deep canyon stone bleed for extreme screen shakes/aspects
+    ctx.fillStyle = '#121c1e';
     ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
 
-    if (this.altarBgLoaded && this.altarBgImage && this.altarBgImage.naturalWidth > 0) {
-      // Frame the monumental upper Giant Stone Ring Archway, Waterfalls & Sunbeams wide like the Temple map!
-      const sw = Math.floor(this.altarBgImage.naturalWidth * 0.94);
-      const sh = Math.floor(this.altarBgImage.naturalHeight * 0.69);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(this.altarBgImage, 0, 0, sw, sh, -135, -108, 1660, 650);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    if (this.altarCrispCanvas) {
+      // Draw the pre-sharpened 1920x1080 exact Altar scene cleanly across the full stage!
+      ctx.drawImage(this.altarCrispCanvas, -120, -68, 1560, 878);
+    } else if (this.altarBgLoaded && this.altarBgImage && this.altarBgImage.naturalWidth > 0) {
+      const sw = Math.floor(this.altarBgImage.naturalWidth * 0.935);
+      const sh = Math.floor(this.altarBgImage.naturalHeight * 0.935);
+      ctx.drawImage(this.altarBgImage, 0, 0, sw, sh, -120, -68, 1560, 878);
     } else {
-      this.drawSkyAndHorizon(engine);
+      this.drawArenaFloor(engine);
     }
 
-    // Smooth horizon mist blend bridging distant canyon waterfalls seamlessly into the huge foreground Altar rim
-    const rimMist = ctx.createLinearGradient(0, 445, 0, 526);
-    rimMist.addColorStop(0, 'rgba(186, 220, 214, 0)');
-    rimMist.addColorStop(0.7, 'rgba(155, 195, 188, 0.22)');
-    rimMist.addColorStop(1, 'rgba(34, 42, 34, 0.78)');
-    ctx.fillStyle = rimMist;
-    ctx.fillRect(-520, 445, VIRTUAL_WIDTH + 1040, 82);
-
-    // 1. Graceful Altar-themed Birds Flying across the Sunlit Canyon Sky & Giant Ring Archway
+    // Graceful Altar-themed canyon birds soaring across the sunlit upper sky & Stone Ring
     this.drawAltarFlyingBirds(engine);
-
-    // 2. Massive Edge-to-Edge Stone Rune Altar Courtyard (same grand fighting scale as the Temple stage!)
-    this.drawBigAltarCourtyardFloor(engine, t);
   }
 
   private drawAltarFlyingBirds(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
     const excite = 1 + engine.stagePulse * 0.45;
-
-    // Birds matched to the Altar theme: sunlit ivory-gold temple doves & slate canyon swifts gliding across sunbeams & stone ring
-    const birds = [
-      // Distant misty canyon cliff birds wheeling near the Stone Ring interior & distant waterfalls
-      { x0: 420, y0: 215, speed: 26, scale: 0.46, flapHz: 5.2, phase: 0.3, dir: 1, palette: 'swift' as const },
-      { x0: 475, y0: 235, speed: 24, scale: 0.42, flapHz: 5.5, phase: 1.7, dir: 1, palette: 'swift' as const },
-      { x0: 685, y0: 195, speed: 28, scale: 0.5, flapHz: 4.9, phase: 2.8, dir: -1, palette: 'dove' as const },
-      { x0: 760, y0: 248, speed: 22, scale: 0.4, flapHz: 5.8, phase: 4.1, dir: -1, palette: 'swift' as const },
-      // Mid-sky golden sunbeam Altar doves soaring smoothly left-to-right & right-to-left
-      { x0: 140, y0: 112, speed: 46, scale: 0.85, flapHz: 4.4, phase: 0.9, dir: 1, palette: 'dove' as const },
-      { x0: 215, y0: 138, speed: 44, scale: 0.78, flapHz: 4.6, phase: 2.2, dir: 1, palette: 'dove' as const },
-      { x0: 960, y0: 94, speed: 50, scale: 0.9, flapHz: 4.2, phase: 3.4, dir: -1, palette: 'dove' as const },
-      { x0: 1055, y0: 122, speed: 47, scale: 0.76, flapHz: 4.7, phase: 5.0, dir: -1, palette: 'swift' as const },
-      { x0: 560, y0: 84, speed: 38, scale: 0.7, flapHz: 4.5, phase: 1.4, dir: 1, palette: 'dove' as const },
-    ];
-
     const spanW = VIRTUAL_WIDTH + 340;
     ctx.save();
 
-    birds.forEach((b, idx) => {
+    for (let idx = 0; idx < ALTAR_BIRDS.length; idx++) {
+      const b = ALTAR_BIRDS[idx];
       const travel = t * b.speed * b.dir;
       const bx = (((b.x0 + travel + 170) % spanW) + spanW) % spanW - 170;
       const glideBob = Math.sin(t * 1.4 + b.phase) * 10;
       const by = b.y0 + glideBob;
 
-      // Alternate active flapping bursts with serene gliding pauses
       const glideGate = Math.sin(t * 0.85 + idx * 1.7);
-      const wingPhase =
-        glideGate > 0.55
-          ? 0.25 // Serene outstretched glide!
-          : Math.sin(t * b.flapHz * excite + b.phase);
+      const wingPhase = glideGate > 0.55 ? 0.25 : Math.sin(t * b.flapHz * excite + b.phase);
       const wingTipY = -12 * wingPhase;
       const innerJointY = -6 * wingPhase;
 
@@ -852,9 +926,7 @@ export class GameRenderer {
 
       const wingTopColor = b.palette === 'dove' ? '#f8f5e8' : '#7b8c94';
       const wingUnderColor = b.palette === 'dove' ? '#b8b09c' : '#39464d';
-      const rimGold = 'rgba(254, 240, 138, 0.72)';
 
-      // Far wing (slightly shaded & angled forward)
       ctx.strokeStyle = wingUnderColor;
       ctx.lineWidth = 2.6;
       ctx.lineCap = 'round';
@@ -863,19 +935,17 @@ export class GameRenderer {
       ctx.quadraticCurveTo(-4, innerJointY - 2, -13, wingTipY - 2);
       ctx.stroke();
 
-      // Slender streamlined bird body + tail fan
       ctx.fillStyle = wingTopColor;
       ctx.beginPath();
       ctx.moveTo(-12, 1.5);
       ctx.lineTo(-6, -1.5);
       ctx.quadraticCurveTo(3, -3.2, 10, -0.4);
-      ctx.lineTo(13, 0.6); // Beak silhouette
+      ctx.lineTo(13, 0.6);
       ctx.lineTo(9, 1.8);
       ctx.quadraticCurveTo(0, 2.8, -11, 2.4);
       ctx.closePath();
       ctx.fill();
 
-      // Near primary wing with sunlit golden-hour upper rim
       ctx.strokeStyle = wingTopColor;
       ctx.lineWidth = 3.1;
       ctx.beginPath();
@@ -883,7 +953,7 @@ export class GameRenderer {
       ctx.quadraticCurveTo(-3, innerJointY, -16, wingTipY);
       ctx.stroke();
 
-      ctx.strokeStyle = rimGold;
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(2, -0.8);
@@ -891,160 +961,6 @@ export class GameRenderer {
       ctx.stroke();
 
       ctx.restore();
-    });
-
-    ctx.restore();
-  }
-
-  private drawBigAltarCourtyardFloor(engine: FightingEngine, t: number): void {
-    const ctx = this.ctx;
-    const pulse = engine.stagePulse;
-
-    // 1. Mossy Weathered Back Altar Balustrade Wall framing the massive fighting platform (y = 504..524)
-    const wallGrad = ctx.createLinearGradient(0, 500, 0, 526);
-    wallGrad.addColorStop(0, '#6a7059');
-    wallGrad.addColorStop(0.45, '#464b3b');
-    wallGrad.addColorStop(1, '#262b21');
-    ctx.fillStyle = wallGrad;
-    ctx.fillRect(-320, 502, VIRTUAL_WIDTH + 640, 24);
-
-    // Top sunlit stone rim bevel matching diagonal upper-right sunbeams
-    ctx.fillStyle = 'rgba(235, 224, 185, 0.35)';
-    ctx.fillRect(-320, 502, VIRTUAL_WIDTH + 640, 3);
-
-    // Carved terrace balustrade blocks & lush green moss pockets
-    for (let bx = -240; bx <= VIRTUAL_WIDTH + 240; bx += 64) {
-      ctx.fillStyle = 'rgba(18, 24, 18, 0.42)';
-      ctx.fillRect(bx, 504, 3, 20);
-      if (Math.abs(bx) % 128 === 0) {
-        ctx.fillStyle = '#3f5c30';
-        ctx.beginPath();
-        ctx.ellipse(bx + 18, 505, 14, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Left & Right Carved Cyan-Rune Stone Altar Corner Pillars (matching the user's Altar pillar style!)
-    [76, 1204].forEach((px, idx) => {
-      const pGrad = ctx.createLinearGradient(px - 22, 422, px + 22, 524);
-      pGrad.addColorStop(0, '#3a4236');
-      pGrad.addColorStop(0.65, '#646e59');
-      pGrad.addColorStop(1, '#989e7c');
-      ctx.fillStyle = pGrad;
-      ctx.fillRect(px - 20, 428, 40, 96);
-
-      // Pillar cap & stepped stone plinth
-      ctx.fillStyle = '#737b63';
-      ctx.fillRect(px - 26, 420, 52, 11);
-      ctx.fillRect(px - 24, 514, 48, 12);
-
-      // Glowing engraved Mystic Cyan Rune on pillar face
-      const runeGlow = 0.65 + 0.25 * Math.sin(t * 2.8 + idx * 1.6) + pulse * 0.35;
-      ctx.strokeStyle = `rgba(103, 232, 249, ${Math.min(1, runeGlow).toFixed(2)})`;
-      ctx.lineWidth = 2.6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(px, 446);
-      ctx.lineTo(px, 492);
-      ctx.moveTo(px - 7, 456);
-      ctx.lineTo(px + 7, 466);
-      ctx.lineTo(px - 6, 478);
-      ctx.stroke();
-    });
-
-    // 2. MASSIVE Edge-to-Edge Carved Stone Courtyard Floor (y = 522..820, full Temple-scale combat arena!)
-    const floorGrad = ctx.createLinearGradient(0, 522, 0, VIRTUAL_HEIGHT + 110);
-    floorGrad.addColorStop(0, '#696d59');
-    floorGrad.addColorStop(0.22, '#535948');
-    floorGrad.addColorStop(0.58, '#363c31');
-    floorGrad.addColorStop(1, '#1a1f19');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(-320, 522, VIRTUAL_WIDTH + 640, 280);
-
-    // Warm golden-hour diagonal sunlit reflection cast onto the broad center Altar floor
-    const sunWash = ctx.createRadialGradient(640, 560, 40, 640, 590, 520);
-    sunWash.addColorStop(0, 'rgba(253, 224, 155, 0.26)');
-    sunWash.addColorStop(0.55, 'rgba(245, 188, 108, 0.1)');
-    sunWash.addColorStop(1, 'rgba(245, 188, 108, 0)');
-    ctx.fillStyle = sunWash;
-    ctx.fillRect(-200, 522, VIRTUAL_WIDTH + 400, 190);
-
-    // Crisp perspective carved stone tile seams matching camera center
-    ctx.strokeStyle = 'rgba(22, 28, 22, 0.48)';
-    ctx.lineWidth = 2.2;
-    const vanishX = engine.camX;
-    for (let x = -220; x <= VIRTUAL_WIDTH + 220; x += 92) {
-      ctx.beginPath();
-      ctx.moveTo(x, 522);
-      const dx = x - vanishX;
-      ctx.lineTo(x + dx * 0.96, VIRTUAL_HEIGHT + 110);
-      ctx.stroke();
-    }
-    [546, 578, 620, 672].forEach((rowY) => {
-      ctx.beginPath();
-      ctx.moveTo(-320, rowY);
-      ctx.lineTo(VIRTUAL_WIDTH + 320, rowY);
-      ctx.stroke();
-    });
-
-    // Moss patches inlaid lightly along terrace seams
-    [220, 410, 880, 1080].forEach((mx, idx) => {
-      ctx.fillStyle = 'rgba(63, 98, 44, 0.42)';
-      ctx.beginPath();
-      ctx.ellipse(mx, 540 + (idx % 2) * 32, 34, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // 3. MASSIVE Carved Center Stone Rune Altar Ring inlaid flat across the fighting floor (rx = 335!)
-    ctx.save();
-    ctx.translate(640, GROUND_Y + 8);
-    ctx.scale(1, 0.24);
-
-    // Outer & inner weathered carved stone ring grooves
-    ctx.strokeStyle = 'rgba(20, 26, 20, 0.72)';
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.arc(0, 0, 336, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(20, 26, 20, 0.6)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 238, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Glowing inlaid Mystic Cyan-Turquoise Altar Runes matching the picture's Altar platform!
-    const runeStrength = 0.42 + 0.14 * Math.sin(t * 2.3) + pulse * 0.44;
-    const runeColor = pulse > 0.25 ? engine.stagePulseColor : `rgba(103, 232, 249, ${Math.min(0.95, runeStrength).toFixed(2)})`;
-    ctx.strokeStyle = runeColor;
-    ctx.lineWidth = 4 + pulse * 4;
-    ctx.beginPath();
-    ctx.arc(0, 0, 290, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.lineWidth = 3 + pulse * 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, 145, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 12 Carved Cyan Altar Rune Glyphs around the huge stone ring
-    ctx.fillStyle = runeColor;
-    for (let g = 0; g < 12; g++) {
-      const ang = (g / 12) * Math.PI * 2;
-      const gx = Math.cos(ang) * 264;
-      const gy = Math.sin(ang) * 264;
-      ctx.fillRect(gx - 8, gy - 8, 16, 16);
-    }
-
-    // Center mystic Altar sigil cross-rings
-    ctx.strokeStyle = `rgba(165, 243, 252, ${Math.min(0.9, runeStrength).toFixed(2)})`;
-    ctx.lineWidth = 3.5;
-    for (let s = 0; s < 4; s++) {
-      const a = (s / 4) * Math.PI;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * -135, Math.sin(a) * -135);
-      ctx.lineTo(Math.cos(a) * 135, Math.sin(a) * 135);
-      ctx.stroke();
     }
 
     ctx.restore();

@@ -2020,13 +2020,13 @@ export class FightingEngine {
 
     const targetZoom =
       this.phase === 'ko_slowmo'
-        ? 1.24
+        ? 1.2
         : this.ultCutin?.active
-          ? 1.2
-          : Math.max(0.98, Math.min(1.16, 1.22 - dist * 0.00036));
+          ? 1.16
+          : Math.max(0.96, Math.min(1.08, 1.11 - dist * 0.00025));
 
-    const clampMargin = 320 / targetZoom;
-    const targetX = Math.max(clampMargin, Math.min(1280 - clampMargin, midX));
+    const minCamMargin = Math.max(320 / targetZoom, 640 / targetZoom - 95);
+    const targetX = Math.max(minCamMargin, Math.min(1280 - minCamMargin, midX));
 
     this.camX += (targetX - this.camX) * 0.14;
     this.camZoom += (targetZoom - this.camZoom) * 0.11;

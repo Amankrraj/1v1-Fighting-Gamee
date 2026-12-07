@@ -36,6 +36,13 @@ export class GameRenderer {
   private altarBgImage: HTMLImageElement | null = null;
   private altarBgLoaded = false;
 
+  // Live video + seamless ping-pong frame cache for the Altar waterfall video map
+  private altarVideo: HTMLVideoElement | null = null;
+  private altarVideoReady = false;
+  private altarVideoFrames: HTMLCanvasElement[] = [];
+  private altarFramesReady = false;
+  private altarLastCaptureVideoTime = -1;
+
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
     if (typeof Image !== 'undefined') {
@@ -52,6 +59,25 @@ export class GameRenderer {
       };
       altarImg.src = '/arena-altar.jpg';
       this.altarBgImage = altarImg;
+    }
+
+    if (typeof document !== 'undefined') {
+      const video = document.createElement('video');
+      video.src = '/arena-altar.mp4';
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.loop = true;
+      const markReady = () => {
+        this.altarVideoReady = true;
+        if (!this.altarFramesReady && video.paused) {
+          video.play().catch(() => {});
+        }
+      };
+      video.addEventListener('loadeddata', markReady);
+      video.addEventListener('canplay', markReady);
+      this.altarVideo = video;
+      video.play().catch(() => {});
     }
   }
 
@@ -109,7 +135,8 @@ export class GameRenderer {
 
     // 1. Sky & Distant Horizon (screen-space parallax)
     const hasLoadedBackdrop =
-      (engine.stageId === 'altar' && this.altarBgLoaded) ||
+      (engine.stageId === 'altar' &&
+        (this.altarFramesReady || this.altarVideoReady || this.altarBgLoaded)) ||
       (engine.stageId === 'temple' && this.templeBgLoaded);
     if (!hasLoadedBackdrop) {
       this.drawSkyAndHorizon(engine);
@@ -774,267 +801,162 @@ export class GameRenderer {
     }
   }
 
+  private getAltarVideoSource(): CanvasImageSource | null {
+    if (this.altarFramesReady && this.altarVideoFrames.length > 0) {
+      return this.altarVideoFrames[0];
+    }
+    const video = this.altarVideo;
+    if (!video || typeof document === 'undefined') return null;
+
+    if (video.paused && !this.altarFramesReady) {
+      video.play().catch(() => {});
+    }
+
+    if (video.readyState >= 2) {
+      this.altarVideoReady = true;
+      const vt = video.currentTime;
+
+      // Sample frames cleanly across 0.00s..2.05s (symmetric Ring Archway + Rune Altar + Twin Waterfalls shot)
+      if (!this.altarFramesReady && vt <= 2.08 && vt - this.altarLastCaptureVideoTime >= 0.044) {
+        const frame = document.createElement('canvas');
+        frame.width = 960;
+        frame.height = 540;
+        const fctx = frame.getContext('2d');
+        if (fctx) {
+          fctx.imageSmoothingEnabled = true;
+          fctx.imageSmoothingQuality = 'high';
+          fctx.drawImage(video, 0, 0, frame.width, frame.height);
+          this.altarVideoFrames.push(frame);
+          this.altarLastCaptureVideoTime = vt;
+        }
+      }
+
+      if (!this.altarFramesReady && vt >= 2.02 && this.altarVideoFrames.length >= 16) {
+        this.altarFramesReady = true;
+        video.pause();
+      }
+      return video;
+    }
+
+    return null;
+  }
+
   private drawAltarArenaBackground(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
 
-    // Jungle foliage & mossy stone outer bleed for ultrawide zoom/shake safety
-    ctx.fillStyle = '#141911';
+    // Wet mossy canyon stone & foliage bleed for ultrawide zoom/shake safety
+    ctx.fillStyle = '#121c1e';
     ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
 
-    if (this.altarBgLoaded && this.altarBgImage) {
-      // Razor-sharp 16:9 Jungle Ziggurat Sun-Altar painting aligned so the BIG Sun-Altar sits under GROUND_Y=592
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const liveSource = this.getAltarVideoSource();
+    if (this.altarFramesReady && this.altarVideoFrames.length > 1) {
+      // Smooth continuous ping-pong playback (0 -> N-1 -> 0) locking the Rune Altar & Ring centered forever!
+      const n = this.altarVideoFrames.length;
+      const cycle = (n - 1) * 2;
+      const rawStep = Math.floor(t * 22) % cycle;
+      const idx = rawStep < n ? rawStep : cycle - rawStep;
+      ctx.drawImage(this.altarVideoFrames[idx], -12, -52, 1380, 776);
+    } else if (liveSource) {
+      ctx.drawImage(liveSource, -12, -52, 1380, 776);
+    } else if (this.altarBgLoaded && this.altarBgImage) {
       ctx.drawImage(this.altarBgImage, -120, -64, 1520, 855);
     } else {
       this.drawArenaFloor(engine);
     }
 
-    // 1. Crisp Flowing Waterfalls across Left Cliff, Mid-Left Shrines & Upper-Right Stepped Ramp (zero blurry fog)
-    this.drawAltarWaterfalls(engine);
-
-    // 2. Reactive BIG Sun-Calendar Altar Medallion, 4 Corner Obelisks & Banyan Sanctuary Portal
+    // Reactive Cyan-Gold Altar Runes, Combat Shockwaves & Waterfall Splash Surges synced to fight impacts!
     this.drawReactiveAltarEffects(engine);
-
-    // 3. Crisp tiny golden sun-spores (zero hazy blur)
-    ctx.save();
-    for (let i = 0; i < 18; i++) {
-      const mx = ((i * 89 + t * (12 + (i % 4) * 3)) % 1340) - 30;
-      const my = 95 + ((i * 59 + Math.sin(t * 1.2 + i) * 20) % 455);
-      const r = 1.1 + (i % 2) * 0.6;
-      const a = 0.28 + 0.28 * Math.sin(t * 2.5 + i * 1.3) + engine.stagePulse * 0.22;
-      ctx.fillStyle = `rgba(254, 240, 138, ${Math.min(0.9, a).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(mx, my, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  private drawWaterfallCascade(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    streams: number,
-    speed: number,
-    surge: number,
-    t: number,
-    seed: number,
-    angleRad = 0
-  ): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.translate(x + w * 0.5, y + h * 0.5);
-    if (angleRad !== 0) ctx.rotate(angleRad);
-
-    const hw = w * 0.5;
-    const hh = h * 0.5;
-    ctx.beginPath();
-    ctx.rect(-hw, -hh, w, h);
-    ctx.clip();
-
-    // Crisp cool-aqua water flow ribbons + sparkling white foam streaks
-    for (let i = 0; i < streams; i++) {
-      const baseRx = -hw + 4 + ((i * (w / Math.max(1, streams)) + Math.sin(i * 1.9 + seed) * 2.5) % Math.max(4, w - 8));
-      const streamLen = Math.max(18, Math.min(68, h * 0.25 + (i % 3) * 12));
-      const span = h + streamLen + 14;
-      const ry = -hh - streamLen + ((t * (speed + (i % 4) * 38) + i * 43 + seed * 31) % span);
-      const rx = baseRx + Math.sin(t * 7 + ry * 0.04 + i) * 1.4;
-      const sw = Math.max(1.6, Math.min(3.8, w / 24 + (i % 3) * 0.85));
-
-      const sGrad = ctx.createLinearGradient(rx, ry, rx, ry + streamLen);
-      sGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      sGrad.addColorStop(
-        0.4,
-        i % 3 === 0
-          ? `rgba(125, 211, 252, ${(0.48 + surge * 0.22).toFixed(2)})`
-          : `rgba(255, 255, 255, ${(0.68 + surge * 0.22).toFixed(2)})`
-      );
-      sGrad.addColorStop(0.8, `rgba(240, 253, 255, ${(0.48 + surge * 0.18).toFixed(2)})`);
-      sGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = sGrad;
-      ctx.beginPath();
-      ctx.roundRect(rx, ry, sw, streamLen, sw * 0.5);
-      ctx.fill();
-    }
-
-    // Crisp sparkling splash droplets at bottom lip (no blurry fog!)
-    const dropCount = Math.max(3, Math.floor(w / 18));
-    for (let k = 0; k < dropCount; k++) {
-      const dx = -hw + 6 + k * (w / dropCount) + Math.sin(t * 6 + k) * 4;
-      const dy = hh - 6 - Math.abs(Math.sin(t * 8 + k * 1.7)) * (6 + surge * 6);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.beginPath();
-      ctx.arc(dx, dy, 1.8 + surge * 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  private drawAltarWaterfalls(engine: FightingEngine): void {
-    const ctx = this.ctx;
-    const t = engine.bgTime;
-    const surge = Math.min(1, engine.stagePulse * 0.85 + (engine.screenShake > 2 ? 0.4 : 0));
-    const mainSpeed = 300 + surge * 165;
-
-    ctx.save();
-
-    // 1. Far-Left Sheer Cliff Waterfall behind the rope suspension bridge
-    this.drawWaterfallCascade(2, 81, 114, 556, 22, mainSpeed, surge, t, 1);
-
-    // 2. Mid-Left Two Stepped Pyramid Shrine Waterfalls
-    this.drawWaterfallCascade(396, 320, 42, 68, 7, mainSpeed * 0.78, surge, t, 2);
-    this.drawWaterfallCascade(365, 372, 135, 95, 13, mainSpeed * 0.84, surge, t, 3);
-
-    // 3. Upper-Right Diagonal Stepped Temple Waterfall (follows the ~34 deg diagonal ramp cleanly!)
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(1238, 60);
-    ctx.lineTo(1365, 86);
-    ctx.lineTo(1165, 420);
-    ctx.lineTo(975, 392);
-    ctx.closePath();
-    ctx.clip();
-    this.drawWaterfallCascade(1025, 58, 220, 405, 26, mainSpeed * 0.96, surge, t, 4, 0.56);
-    ctx.restore();
-
-    ctx.restore();
   }
 
   private drawReactiveAltarEffects(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
-    // Matches BIG centered Sun-Calendar Medallion in (-120, -64, 1520, 855) layout
-    const cx = 640;
-    const cy = 556;
+    // Matches the Altar Rune Circle & Giant Stone Archway in (-12, -52, 1380, 776) video layout
+    const cx = 505;
+    const cy = 576;
     const pulse = engine.stagePulse;
     const maxMeter = Math.max(engine.fighters[0].meter, engine.fighters[1].meter);
     const ultReady = maxMeter >= 100;
-    const glowColor = pulse > 0.05 ? engine.stagePulseColor : ultReady ? '#fde047' : '#f59e0b';
-    const baseGlowAlpha = 0.22 + Math.sin(t * 2.5) * 0.05 + (ultReady ? 0.18 : 0) + pulse * 0.45;
+    const glowColor = pulse > 0.05 ? engine.stagePulseColor : ultReady ? '#fde047' : '#38bdf8';
+    const baseAlpha = 0.14 + Math.sin(t * 2.5) * 0.04 + (ultReady ? 0.16 : 0) + pulse * 0.45;
 
     ctx.save();
 
-    // 1. BIG Reactive Golden Sun-Calendar Medallion on Foreground Altar Platform
-    const sunGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 315);
-    sunGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.7, baseGlowAlpha).toFixed(2)})`);
-    sunGrad.addColorStop(0.55, `rgba(245, 158, 11, ${(baseGlowAlpha * 0.45).toFixed(2)})`);
-    sunGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    // 1. Reactive Cyan-Gold Rune Ring & Shockwave Ripples on the Video's Stone Altar Disc
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.scale(1, 0.265);
+    ctx.scale(1, 0.235);
+
+    const sunGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, 265);
+    sunGrad.addColorStop(0, `rgba(103, 232, 249, ${(baseAlpha * 0.7).toFixed(2)})`);
+    sunGrad.addColorStop(0.55, `rgba(251, 191, 36, ${(baseAlpha * 0.35).toFixed(2)})`);
+    sunGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = sunGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 315, 0, Math.PI * 2);
+    ctx.arc(0, 0, 265, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp Glowing Outer & Inner Sun-Calendar Engraved Rings
+    // Crisp outer altar rune ring glow
     ctx.strokeStyle = glowColor;
-    ctx.globalAlpha = Math.min(0.95, 0.3 + pulse * 0.65 + (ultReady ? 0.24 : 0));
-    ctx.lineWidth = 4.5 + pulse * 6;
+    ctx.globalAlpha = Math.min(0.9, 0.18 + pulse * 0.68 + (ultReady ? 0.22 : 0));
+    ctx.lineWidth = 3.5 + pulse * 5.5;
     ctx.beginPath();
-    ctx.arc(0, 0, 294, 0, Math.PI * 2);
+    ctx.arc(0, 0, 244, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.lineWidth = 2.8 + pulse * 4;
-    ctx.beginPath();
-    ctx.arc(0, 0, 206, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.2 + pulse * 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, 118, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // 16 Radial Sunbeam Spokes igniting inside the Altar Disc during hits & high meter!
-    if (pulse > 0.04 || ultReady) {
-      ctx.strokeStyle = '#fef08a';
-      ctx.globalAlpha = Math.min(0.75, pulse * 0.65 + (ultReady ? 0.16 : 0));
-      ctx.lineWidth = 3 + pulse * 4;
-      for (let s = 0; s < 16; s++) {
-        const a = (s / 16) * Math.PI * 2 + t * 0.15;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 124, Math.sin(a) * 124);
-        ctx.lineTo(Math.cos(a) * 288, Math.sin(a) * 288);
-        ctx.stroke();
-      }
-    }
-
-    // 12 Orbiting Golden Sun-Altar Glyph Jewels around the BIG Medallion Ring
-    for (let g = 0; g < 12; g++) {
-      const ang = (g / 12) * Math.PI * 2 + t * (0.24 + pulse * 0.9);
-      const gx = Math.cos(ang) * 252;
-      const gy = Math.sin(ang) * 252;
-      ctx.fillStyle = g % 2 === 0 ? '#fef08a' : glowColor;
-      ctx.globalAlpha = Math.min(0.95, 0.45 + pulse * 0.5);
-      ctx.beginPath();
-      ctx.arc(gx, gy, 5.5 + pulse * 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Expanding Reactive Shockwave Ring across the Altar whenever punches/kicks/ultimates land!
+    // Expanding combat impact shockwave across the Rune Altar!
     if (pulse > 0.03) {
-      const waveR = 55 + (1 - pulse) * 345;
+      const waveR = 48 + (1 - pulse) * 320;
       ctx.strokeStyle = engine.stagePulseColor;
-      ctx.globalAlpha = Math.min(0.95, pulse);
-      ctx.lineWidth = 9 * pulse + 2.5;
+      ctx.globalAlpha = Math.min(0.92, pulse);
+      ctx.lineWidth = 8 * pulse + 2;
       ctx.beginPath();
       ctx.arc(0, 0, waveR, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
 
-    // 2. Reactive Glowing Sanctuary Portal on Top of the Banyan-Root Pyramid (x = 835, y = 141)
-    const shrinePulse = 0.28 + 0.1 * Math.sin(t * 3.1) + pulse * 0.55;
-    const shrineGrad = ctx.createRadialGradient(835, 141, 4, 835, 141, 54 + pulse * 36);
-    shrineGrad.addColorStop(0, `rgba(254, 240, 138, ${Math.min(0.9, shrinePulse).toFixed(2)})`);
-    shrineGrad.addColorStop(0.5, `rgba(249, 115, 22, ${(shrinePulse * 0.45).toFixed(2)})`);
-    shrineGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = shrineGrad;
-    ctx.beginPath();
-    ctx.arc(835, 141, 54 + pulse * 36, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3. Reactive Fighter Aura Rings & Altar Connection beneath Fighters' Feet
+    // 2. Reactive Fighter Ground Connection Rings on the Altar Stone Floor
     for (const f of engine.fighters) {
       if (f.y > -45) {
         const ringColor = f.slot === 0 ? '#fbbf24' : '#38bdf8';
-        const footAlpha = 0.24 + pulse * 0.42 + (f.meter >= 100 ? 0.25 : 0);
+        const footAlpha = 0.2 + pulse * 0.4 + (f.meter >= 100 ? 0.22 : 0);
         ctx.save();
         ctx.strokeStyle = ringColor;
         ctx.globalAlpha = Math.min(0.85, footAlpha);
-        ctx.lineWidth = 2.5 + pulse * 2.5;
+        ctx.lineWidth = 2.2 + pulse * 2.2;
         ctx.beginPath();
-        ctx.ellipse(f.x, GROUND_Y + 6, 56 + pulse * 14, 15 + pulse * 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(f.x, GROUND_Y + 6, 52 + pulse * 12, 13 + pulse * 3.5, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 4. All 4 Altar Corner Obelisk Pillars + Upper-Right Twin Obelisks lighting up with combat energy
-    const obeliskAlpha = Math.min(0.95, 0.24 + pulse * 0.72 + (ultReady ? 0.25 : 0));
-    [
-      { x: 40, yTop: 225, yBot: 525, w: 12 },
-      { x: 298, yTop: 235, yBot: 445, w: 9 },
-      { x: 990, yTop: 235, yBot: 445, w: 9 },
-      { x: 1240, yTop: 225, yBot: 515, w: 12 },
-      { x: 1120, yTop: 85, yBot: 175, w: 6 },
-      { x: 1280, yTop: 48, yBot: 138, w: 6 },
-    ].forEach((ob) => {
-      for (let r = 0; r < 4; r++) {
-        const ry = ob.yTop + 18 + r * ((ob.yBot - ob.yTop - 32) / 4);
-        const flicker = 0.65 + 0.35 * Math.sin(t * 4.5 + r + ob.x);
-        ctx.fillStyle = glowColor;
-        ctx.globalAlpha = obeliskAlpha * flicker;
+    // 3. Reactive Cyan Rune Pillar Glow (left stairs pillar x = 175, y = 415) & Waterfall Splash Burst
+    const pillarAlpha = Math.min(0.9, 0.25 + 0.1 * Math.sin(t * 3.2) + pulse * 0.65);
+    const pilGrad = ctx.createRadialGradient(175, 415, 2, 175, 415, 36 + pulse * 26);
+    pilGrad.addColorStop(0, `rgba(125, 211, 252, ${pillarAlpha.toFixed(2)})`);
+    pilGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = pilGrad;
+    ctx.beginPath();
+    ctx.arc(175, 415, 36 + pulse * 26, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Extra waterfall impact droplets kicking up on heavy hits / ultimates
+    if (pulse > 0.08) {
+      ctx.fillStyle = `rgba(240, 253, 255, ${(pulse * 0.75).toFixed(2)})`;
+      for (let i = 0; i < 10; i++) {
+        const sx = (i < 4 ? 72 + i * 24 : 1010 + (i - 4) * 38) + Math.sin(t * 9 + i) * 8;
+        const sy = 495 - Math.abs(Math.sin(t * 11 + i * 1.5)) * (28 * pulse);
         ctx.beginPath();
-        ctx.roundRect(ob.x - ob.w * 0.45, ry, ob.w * 0.9, 13, 2);
+        ctx.arc(sx, sy, 2.2 + pulse * 1.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.globalAlpha = 1;
-    });
+    }
 
     ctx.restore();
   }

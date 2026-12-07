@@ -36,13 +36,6 @@ export class GameRenderer {
   private altarBgImage: HTMLImageElement | null = null;
   private altarBgLoaded = false;
 
-  // Live video + seamless ping-pong frame cache for the Altar waterfall video map
-  private altarVideo: HTMLVideoElement | null = null;
-  private altarVideoReady = false;
-  private altarVideoFrames: HTMLCanvasElement[] = [];
-  private altarFramesReady = false;
-  private altarLastCaptureVideoTime = -1;
-
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
     if (typeof Image !== 'undefined') {
@@ -59,25 +52,6 @@ export class GameRenderer {
       };
       altarImg.src = '/arena-altar.jpg';
       this.altarBgImage = altarImg;
-    }
-
-    if (typeof document !== 'undefined') {
-      const video = document.createElement('video');
-      video.src = '/arena-altar.mp4';
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'auto';
-      video.loop = true;
-      const markReady = () => {
-        this.altarVideoReady = true;
-        if (!this.altarFramesReady && video.paused) {
-          video.play().catch(() => {});
-        }
-      };
-      video.addEventListener('loadeddata', markReady);
-      video.addEventListener('canplay', markReady);
-      this.altarVideo = video;
-      video.play().catch(() => {});
     }
   }
 
@@ -135,8 +109,7 @@ export class GameRenderer {
 
     // 1. Sky & Distant Horizon (screen-space parallax)
     const hasLoadedBackdrop =
-      (engine.stageId === 'altar' &&
-        (this.altarFramesReady || this.altarVideoReady || this.altarBgLoaded)) ||
+      (engine.stageId === 'altar' && this.altarBgLoaded) ||
       (engine.stageId === 'temple' && this.templeBgLoaded);
     if (!hasLoadedBackdrop) {
       this.drawSkyAndHorizon(engine);
@@ -801,46 +774,6 @@ export class GameRenderer {
     }
   }
 
-  private getAltarVideoSource(): CanvasImageSource | null {
-    if (this.altarFramesReady && this.altarVideoFrames.length > 0) {
-      return this.altarVideoFrames[0];
-    }
-    const video = this.altarVideo;
-    if (!video || typeof document === 'undefined') return null;
-
-    if (video.paused && !this.altarFramesReady) {
-      video.play().catch(() => {});
-    }
-
-    if (video.readyState >= 2) {
-      this.altarVideoReady = true;
-      const vt = video.currentTime;
-
-      // Sample frames cleanly across 0.00s..2.05s (symmetric Ring Archway + Rune Altar + Twin Waterfalls shot)
-      if (!this.altarFramesReady && vt <= 2.08 && vt - this.altarLastCaptureVideoTime >= 0.044) {
-        const frame = document.createElement('canvas');
-        frame.width = 960;
-        frame.height = 540;
-        const fctx = frame.getContext('2d');
-        if (fctx) {
-          fctx.imageSmoothingEnabled = true;
-          fctx.imageSmoothingQuality = 'high';
-          fctx.drawImage(video, 0, 0, frame.width, frame.height);
-          this.altarVideoFrames.push(frame);
-          this.altarLastCaptureVideoTime = vt;
-        }
-      }
-
-      if (!this.altarFramesReady && vt >= 2.02 && this.altarVideoFrames.length >= 16) {
-        this.altarFramesReady = true;
-        video.pause();
-      }
-      return video;
-    }
-
-    return null;
-  }
-
   private drawAltarArenaBackground(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
@@ -849,114 +782,227 @@ export class GameRenderer {
     ctx.fillStyle = '#121c1e';
     ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
 
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-
-    const liveSource = this.getAltarVideoSource();
-    if (this.altarFramesReady && this.altarVideoFrames.length > 1) {
-      // Smooth continuous ping-pong playback (0 -> N-1 -> 0) locking the Rune Altar & Ring centered forever!
-      const n = this.altarVideoFrames.length;
-      const cycle = (n - 1) * 2;
-      const rawStep = Math.floor(t * 22) % cycle;
-      const idx = rawStep < n ? rawStep : cycle - rawStep;
-      ctx.drawImage(this.altarVideoFrames[idx], -12, -52, 1380, 776);
-    } else if (liveSource) {
-      ctx.drawImage(liveSource, -12, -52, 1380, 776);
-    } else if (this.altarBgLoaded && this.altarBgImage) {
-      ctx.drawImage(this.altarBgImage, -120, -64, 1520, 855);
+    if (this.altarBgLoaded && this.altarBgImage) {
+      // Crisp 16:9 Rune Ring Altar painting aligned so the glowing circular Altar centers under GROUND_Y=592
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(this.altarBgImage, -4, -50, 1420, 799);
     } else {
       this.drawArenaFloor(engine);
     }
 
-    // Reactive Cyan-Gold Altar Runes, Combat Shockwaves & Waterfall Splash Surges synced to fight impacts!
+    // 1. Crisp Falling Waterfalls (Left Cliff, Center Canyon inside Ring, Right Twin Cascades) & River Ripples
+    this.drawAltarWaterfalls(engine);
+
+    // 2. Reactive Altar Cyan-Gold Runes, Combat Shockwaves, Left Rune Pillar & Archway Torches
     this.drawReactiveAltarEffects(engine);
+
+    // 3. Drifting sunlit leaves & golden dust motes in the sunbeams
+    ctx.save();
+    for (let i = 0; i < 14; i++) {
+      const mx = ((i * 97 + t * (14 + (i % 4) * 4)) % 1340) - 30;
+      const my = 75 + ((i * 53 + Math.sin(t * 1.4 + i) * 22) % 440);
+      const a = 0.28 + 0.25 * Math.sin(t * 2.5 + i * 1.3) + engine.stagePulse * 0.2;
+      ctx.fillStyle = i % 3 === 0 ? `rgba(134, 239, 172, ${Math.min(0.75, a).toFixed(2)})` : `rgba(254, 240, 138, ${Math.min(0.85, a).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(mx, my, i % 3 === 0 ? 3.2 : 1.4, 1.5, t + i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawWaterfallCascade(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    streams: number,
+    speed: number,
+    surge: number,
+    t: number,
+    seed: number
+  ): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    // Subtle cool-aqua water shimmer ribbons + bright cascading white streaks falling continuously
+    for (let i = 0; i < streams; i++) {
+      const baseRx = x + 4 + ((i * (w / Math.max(1, streams)) + Math.sin(i * 1.9 + seed) * 3) % Math.max(4, w - 8));
+      const streamLen = Math.max(24, Math.min(82, h * 0.26 + (i % 3) * 14));
+      const span = h + streamLen + 14;
+      const ry = y - streamLen + ((t * (speed + (i % 4) * 42) + i * 47 + seed * 31) % span);
+      const rx = baseRx + Math.sin(t * 7 + ry * 0.035 + i) * 1.6;
+      const sw = Math.max(1.6, Math.min(4.2, w / 26 + (i % 3) * 0.95));
+
+      const sGrad = ctx.createLinearGradient(rx, ry, rx, ry + streamLen);
+      sGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      sGrad.addColorStop(
+        0.38,
+        i % 3 === 0
+          ? `rgba(125, 211, 252, ${(0.45 + surge * 0.22).toFixed(2)})`
+          : `rgba(255, 255, 255, ${(0.72 + surge * 0.22).toFixed(2)})`
+      );
+      sGrad.addColorStop(0.8, `rgba(240, 253, 255, ${(0.5 + surge * 0.18).toFixed(2)})`);
+      sGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = sGrad;
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, sw, streamLen, sw * 0.5);
+      ctx.fill();
+    }
+
+    // Crisp splash droplets & pool foam crest bouncing at bottom of waterfall
+    const dropCount = Math.max(4, Math.floor(w / 16));
+    for (let k = 0; k < dropCount; k++) {
+      const dx = x + 6 + k * (w / dropCount) + Math.sin(t * 7 + k) * 5;
+      const jump = Math.abs(Math.sin(t * 9.5 + k * 1.6)) * (9 + surge * 10);
+      const dy = y + h - 4 - jump;
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.82)';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.9 + surge * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private drawAltarWaterfalls(engine: FightingEngine): void {
+    const ctx = this.ctx;
+    const t = engine.bgTime;
+    const surge = Math.min(1, engine.stagePulse * 0.85 + (engine.screenShake > 2 ? 0.4 : 0));
+    const fallSpeed = 310 + surge * 165;
+
+    ctx.save();
+
+    // 1. Left Cliff Waterfall (x = 121..301, y = 102..453)
+    this.drawWaterfallCascade(121, 102, 180, 351, 24, fallSpeed, surge, t, 1);
+
+    // 2. Distant Center Canyon Waterfall inside the Giant Stone Ring (x = 606..660, y = 237..365)
+    this.drawWaterfallCascade(606, 237, 54, 128, 8, fallSpeed * 0.72, surge, t, 2);
+
+    // 3. Right Twin Cascading Waterfalls (x = 1038..1170 & x = 1166..1354)
+    this.drawWaterfallCascade(1038, 132, 132, 282, 18, fallSpeed * 0.92, surge, t, 3);
+    this.drawWaterfallCascade(1166, 54, 188, 425, 26, fallSpeed * 1.02, surge, t, 4);
+
+    // Animated turquoise river pool ripples under both waterfalls
+    ctx.strokeStyle = `rgba(224, 247, 250, ${(0.28 + surge * 0.16).toFixed(2)})`;
+    ctx.lineWidth = 1.8;
+    for (let r = 0; r < 6; r++) {
+      const lx = 155 + (r % 3) * 48 + Math.sin(t * 2.2 + r) * 10;
+      const ly = 468 + r * 14;
+      const lw = 28 + Math.sin(t * 3.1 + r * 1.4) * 10;
+      ctx.beginPath();
+      ctx.moveTo(lx - lw, ly);
+      ctx.quadraticCurveTo(lx, ly + 2.5, lx + lw, ly);
+      ctx.stroke();
+
+      const rx = 1015 + (r % 3) * 62 + Math.cos(t * 2.1 + r) * 12;
+      const ry = 486 + r * 16;
+      const rw = 34 + Math.cos(t * 3.0 + r * 1.2) * 10;
+      ctx.beginPath();
+      ctx.moveTo(rx - rw, ry);
+      ctx.quadraticCurveTo(rx, ry + 2.5, rx + rw, ry);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private drawReactiveAltarEffects(engine: FightingEngine): void {
     const ctx = this.ctx;
     const t = engine.bgTime;
-    // Matches the Altar Rune Circle & Giant Stone Archway in (-12, -52, 1380, 776) video layout
-    const cx = 505;
-    const cy = 576;
+    // Matches the Circular Rune Altar Platform in (-4, -50, 1420, 799) layout
+    const cx = 621;
+    const cy = 552;
     const pulse = engine.stagePulse;
     const maxMeter = Math.max(engine.fighters[0].meter, engine.fighters[1].meter);
     const ultReady = maxMeter >= 100;
     const glowColor = pulse > 0.05 ? engine.stagePulseColor : ultReady ? '#fde047' : '#38bdf8';
-    const baseAlpha = 0.14 + Math.sin(t * 2.5) * 0.04 + (ultReady ? 0.16 : 0) + pulse * 0.45;
+    const baseAlpha = 0.16 + Math.sin(t * 2.5) * 0.04 + (ultReady ? 0.18 : 0) + pulse * 0.45;
 
     ctx.save();
 
-    // 1. Reactive Cyan-Gold Rune Ring & Shockwave Ripples on the Video's Stone Altar Disc
+    // 1. Reactive Cyan-Gold Rune Ring & Combat Shockwave across the Circular Stone Altar Floor
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, 0.235);
 
-    const sunGrad = ctx.createRadialGradient(0, 0, 14, 0, 0, 265);
-    sunGrad.addColorStop(0, `rgba(103, 232, 249, ${(baseAlpha * 0.7).toFixed(2)})`);
-    sunGrad.addColorStop(0.55, `rgba(251, 191, 36, ${(baseAlpha * 0.35).toFixed(2)})`);
-    sunGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = sunGrad;
+    const altarGlow = ctx.createRadialGradient(0, 0, 16, 0, 0, 285);
+    altarGlow.addColorStop(0, `rgba(103, 232, 249, ${(baseAlpha * 0.78).toFixed(2)})`);
+    altarGlow.addColorStop(0.55, `rgba(251, 191, 36, ${(baseAlpha * 0.35).toFixed(2)})`);
+    altarGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = altarGlow;
     ctx.beginPath();
-    ctx.arc(0, 0, 265, 0, Math.PI * 2);
+    ctx.arc(0, 0, 285, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp outer altar rune ring glow
+    // Outer & inner glowing altar rune rings
     ctx.strokeStyle = glowColor;
-    ctx.globalAlpha = Math.min(0.9, 0.18 + pulse * 0.68 + (ultReady ? 0.22 : 0));
-    ctx.lineWidth = 3.5 + pulse * 5.5;
+    ctx.globalAlpha = Math.min(0.92, 0.22 + pulse * 0.68 + (ultReady ? 0.24 : 0));
+    ctx.lineWidth = 4 + pulse * 5.5;
     ctx.beginPath();
-    ctx.arc(0, 0, 244, 0, Math.PI * 2);
+    ctx.arc(0, 0, 265, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Expanding combat impact shockwave across the Rune Altar!
+    ctx.lineWidth = 2.4 + pulse * 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 165, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Expanding reactive combat shockwave ring across the Altar when hits/specials/ultimates land!
     if (pulse > 0.03) {
-      const waveR = 48 + (1 - pulse) * 320;
+      const waveR = 50 + (1 - pulse) * 330;
       ctx.strokeStyle = engine.stagePulseColor;
-      ctx.globalAlpha = Math.min(0.92, pulse);
-      ctx.lineWidth = 8 * pulse + 2;
+      ctx.globalAlpha = Math.min(0.95, pulse);
+      ctx.lineWidth = 8.5 * pulse + 2;
       ctx.beginPath();
       ctx.arc(0, 0, waveR, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
 
-    // 2. Reactive Fighter Ground Connection Rings on the Altar Stone Floor
+    // 2. Reactive Fighter Ground Aura Rings on the Altar Stones
     for (const f of engine.fighters) {
       if (f.y > -45) {
         const ringColor = f.slot === 0 ? '#fbbf24' : '#38bdf8';
-        const footAlpha = 0.2 + pulse * 0.4 + (f.meter >= 100 ? 0.22 : 0);
+        const footAlpha = 0.24 + pulse * 0.42 + (f.meter >= 100 ? 0.24 : 0);
         ctx.save();
         ctx.strokeStyle = ringColor;
-        ctx.globalAlpha = Math.min(0.85, footAlpha);
-        ctx.lineWidth = 2.2 + pulse * 2.2;
+        ctx.globalAlpha = Math.min(0.88, footAlpha);
+        ctx.lineWidth = 2.4 + pulse * 2.4;
         ctx.beginPath();
-        ctx.ellipse(f.x, GROUND_Y + 6, 52 + pulse * 12, 13 + pulse * 3.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(f.x, GROUND_Y + 6, 54 + pulse * 14, 14 + pulse * 4, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 3. Reactive Cyan Rune Pillar Glow (left stairs pillar x = 175, y = 415) & Waterfall Splash Burst
-    const pillarAlpha = Math.min(0.9, 0.25 + 0.1 * Math.sin(t * 3.2) + pulse * 0.65);
-    const pilGrad = ctx.createRadialGradient(175, 415, 2, 175, 415, 36 + pulse * 26);
+    // 3. Reactive Left Cyan Rune Pillar Glow (x = 92, y = 301) & Flickering Stone Ring Torches
+    const pillarAlpha = Math.min(0.95, 0.28 + 0.12 * Math.sin(t * 3.2) + pulse * 0.65);
+    const pilGrad = ctx.createRadialGradient(92, 301, 2, 92, 301, 38 + pulse * 28);
     pilGrad.addColorStop(0, `rgba(125, 211, 252, ${pillarAlpha.toFixed(2)})`);
     pilGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.fillStyle = pilGrad;
     ctx.beginPath();
-    ctx.arc(175, 415, 36 + pulse * 26, 0, Math.PI * 2);
+    ctx.arc(92, 301, 38 + pulse * 28, 0, Math.PI * 2);
     ctx.fill();
 
-    // Extra waterfall impact droplets kicking up on heavy hits / ultimates
-    if (pulse > 0.08) {
-      ctx.fillStyle = `rgba(240, 253, 255, ${(pulse * 0.75).toFixed(2)})`;
-      for (let i = 0; i < 10; i++) {
-        const sx = (i < 4 ? 72 + i * 24 : 1010 + (i - 4) * 38) + Math.sin(t * 9 + i) * 8;
-        const sy = 495 - Math.abs(Math.sin(t * 11 + i * 1.5)) * (28 * pulse);
-        ctx.beginPath();
-        ctx.arc(sx, sy, 2.2 + pulse * 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    [
+      { x: 574, y: 416 },
+      { x: 774, y: 416 },
+    ].forEach((torch, idx) => {
+      const flk = 0.8 + Math.sin(t * 13 + idx * 2.3) * 0.16;
+      const tGrad = ctx.createRadialGradient(torch.x, torch.y, 1, torch.x, torch.y, 22 * flk);
+      tGrad.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+      tGrad.addColorStop(0.5, 'rgba(249, 115, 22, 0.35)');
+      tGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.arc(torch.x, torch.y, 22 * flk, 0, Math.PI * 2);
+      ctx.fill();
+    });
 
     ctx.restore();
   }

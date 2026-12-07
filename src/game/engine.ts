@@ -19,8 +19,8 @@ import {
   UltimateCutin,
 } from './types';
 
-export const STAGE_LEFT = 55;
-export const STAGE_RIGHT = 1225;
+export const STAGE_LEFT = 80;
+export const STAGE_RIGHT = 1200;
 export const STAGE_CENTER = 640;
 export const GRAVITY = 0.86;
 export const ROUND_TIME_SECONDS = 99;
@@ -2020,10 +2020,10 @@ export class FightingEngine {
 
     const targetZoom =
       this.phase === 'ko_slowmo'
-        ? 1.18
+        ? 1.24
         : this.ultCutin?.active
-          ? 1.14
-          : Math.max(0.88, Math.min(1.04, 1.07 - dist * 0.00022));
+          ? 1.2
+          : Math.max(0.98, Math.min(1.16, 1.22 - dist * 0.00036));
 
     const clampMargin = 320 / targetZoom;
     const targetX = Math.max(clampMargin, Math.min(1280 - clampMargin, midX));

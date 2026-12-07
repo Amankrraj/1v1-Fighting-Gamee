@@ -603,6 +603,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                   </span>
                   {(
                     [
+                      { id: 'shrine', label: 'SHRINE' },
                       { id: 'altar', label: 'ALTAR' },
                       { id: 'temple', label: 'TEMPLE' },
                       { id: 'dojo', label: 'DOJO' },

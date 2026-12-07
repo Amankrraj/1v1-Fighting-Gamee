@@ -34,7 +34,7 @@ export class FightingEngine {
 
   public mode: GameMode = 'arcade';
   public difficulty: Difficulty = 'fighter';
-  public stageId: ArenaStageId = 'altar';
+  public stageId: ArenaStageId = 'shrine';
   public arcadeQueue: CharacterId[] = [];
   public arcadeStage = 1;
   public arcadeTotalStages = 4;

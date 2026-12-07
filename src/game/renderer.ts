@@ -49,6 +49,9 @@ export class GameRenderer {
   private altarBgImage: HTMLImageElement | null = null;
   private altarCrispCanvas: HTMLCanvasElement | null = null;
   private altarBgLoaded = false;
+  private shrineBgImage: HTMLImageElement | null = null;
+  private shrineCrispCanvas: HTMLCanvasElement | null = null;
+  private shrineBgLoaded = false;
 
   // Cached per-stage screen outer gradient to avoid per-frame allocations
   private cachedOuterGrad: CanvasGradient | null = null;
@@ -77,6 +80,16 @@ export class GameRenderer {
       };
       altarImg.src = '/arena-altar.jpg';
       this.altarBgImage = altarImg;
+
+      const shrineImg = new Image();
+      shrineImg.onload = () => {
+        this.shrineBgLoaded = true;
+        this.buildCrispBitmap(shrineImg, 1.0, 0.36).then((c) => {
+          if (c) this.shrineCrispCanvas = c;
+        });
+      };
+      shrineImg.src = '/arena-shrine.jpg';
+      this.shrineBgImage = shrineImg;
     }
   }
 
@@ -181,7 +194,12 @@ export class GameRenderer {
     const gradKey = `${engine.stageId}:${canvasHeight}`;
     if (!this.cachedOuterGrad || this.cachedOuterGradKey !== gradKey) {
       const outerGrad = ctx.createLinearGradient(0, 0, 0, canvasHeight);
-      if (engine.stageId === 'altar') {
+      if (engine.stageId === 'shrine') {
+        outerGrad.addColorStop(0, '#3a341c');
+        outerGrad.addColorStop(0.45, '#593320');
+        outerGrad.addColorStop(0.75, '#2b2016');
+        outerGrad.addColorStop(1, '#14110c');
+      } else if (engine.stageId === 'altar') {
         outerGrad.addColorStop(0, '#1c2b21');
         outerGrad.addColorStop(0.45, '#465c36');
         outerGrad.addColorStop(0.76, '#2f291c');
@@ -208,6 +226,7 @@ export class GameRenderer {
 
     // 1. Sky & Distant Horizon (screen-space parallax)
     const hasLoadedBackdrop =
+      (engine.stageId === 'shrine' && this.shrineBgLoaded) ||
       (engine.stageId === 'altar' && this.altarBgLoaded) ||
       (engine.stageId === 'temple' && this.templeBgLoaded);
     if (!hasLoadedBackdrop) {
@@ -223,7 +242,9 @@ export class GameRenderer {
     ctx.translate(-engine.camX, -pivotY);
 
     // 3 & 4. Stage Architecture, Courtyard / Altar Floor & Animated Spectators
-    if (engine.stageId === 'altar') {
+    if (engine.stageId === 'shrine') {
+      this.drawShrineArenaBackground(engine);
+    } else if (engine.stageId === 'altar') {
       this.drawAltarArenaBackground(engine);
     } else if (engine.stageId === 'temple') {
       this.drawTempleArenaBackground(engine);
@@ -873,6 +894,32 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(ex, mouthY - 0.8, 2.3, 0.18 * Math.PI, 0.82 * Math.PI);
       ctx.stroke();
+    }
+  }
+
+  private drawShrineArenaBackground(engine: FightingEngine): void {
+    const ctx = this.ctx;
+
+    // Warm crimson-olive stone bleed for extreme screen shakes/aspects
+    ctx.fillStyle = '#1b1610';
+    ctx.fillRect(-520, -240, VIRTUAL_WIDTH + 1040, VIRTUAL_HEIGHT + 520);
+
+    const source = this.shrineCrispCanvas ?? (this.shrineBgLoaded ? this.shrineBgImage : null);
+    if (source) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      const sw = source instanceof HTMLCanvasElement ? source.width : source.naturalWidth;
+      const sh = source instanceof HTMLCanvasElement ? source.height : source.naturalHeight;
+      if (sw > 0 && sh > 0) {
+        // Align pillar bases cleanly right behind GROUND_Y=592 with the giant crimson moon & statues fully visible
+        ctx.drawImage(source, 0, 0, sw, sh, -140, -100, 1560, 795);
+        // Seamless foreground stone courtyard tile extension below y=695 for zoom-out & extreme aspect safety
+        const tileStripY = Math.floor(sh * 0.88);
+        const tileStripH = sh - tileStripY;
+        ctx.drawImage(source, 0, tileStripY, sw, tileStripH, -140, 694, 1560, 130);
+      }
+    } else {
+      this.drawArenaFloor(engine);
     }
   }
 

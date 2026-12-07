@@ -139,7 +139,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
   return (
     <div
-      className={`safe-area-hud fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-[#160922]/25 via-transparent to-[#12071b]/50 ${
+      className={`safe-area-hud fixed inset-0 z-30 flex flex-col justify-between bg-gradient-to-b from-[#160922]/15 via-transparent to-[#12071b]/45 ${
         compact ? 'px-3 py-1.5' : 'p-3 sm:p-5'
       }`}
     >
